@@ -11,10 +11,10 @@
        <h2 class="zp-station-title"><span class="zp-st-name">Station 1</span></h2>
        <div class="zp-station-media">
          <div class="zp-sfig"><img src="data:image/webp;base64,..." alt="Station 1, picture 1" width="800" height="600">
-           <span class="zp-cover" style="left:10%;top:20%;width:30%;height:8%"></span></div>
+           <span class="zp-cover" data-q="1" style="left:10%;top:20%;width:30%;height:8%"></span></div>
        </div>
        <ol class="zp-sq">
-         <li><div class="zp-sq-text">Question</div>
+         <li><div class="zp-sq-text">Name the structure hidden under this number.</div>
            <div class="zp-sq-answer"><p>Answer.</p></div></li>
        </ol>
      </article>
@@ -22,7 +22,13 @@
 
    Every question is worth one point. Marks written in older pages (zp-st-marks, zp-sq-marks, data-marks)
    are hidden and ignored, so those pages keep working without any change.
-   zp-cover boxes hide label text on a picture until all the answers of the station are shown.
+
+   COVER BOXES (zp-cover) hide the label text on a picture. One box per labelled structure, one question per box:
+   - data-q="N" ties the box to the N-th question of the station (counting from 1). The box shows the number of
+     its question, which station.js writes into data-n (so it stays right when a mock shows only some questions).
+   - Opening the answer of that question removes that box only (it fades). Show answers removes all of them.
+   - Tapping a box opens its answer. Pointing at a box or at its question lights up the other one.
+   - A box without data-q (older pages) shows a "?" and fades when every answer of the station is shown.
    On a wide screen the pictures stay in view on the left while the questions scroll on the right. */
 
 .zp-ospe,
@@ -619,11 +625,16 @@ html.zp-station-page .zp-toast { bottom: calc(var(--zp-ospe-pad, 110px) + 4px); 
   background: #ffffff;
 }
 
-/* cover boxes fade away when the answers are shown */
+/* ---------- cover boxes ----------
+   One box per labelled structure. A box with data-q is tied to one question: it shows that question's
+   number and goes away when that answer is open. It stays at least 24px wide and high, so it is easy to tap
+   (WCAG 2.2, target size). Without the script the boxes are not shown at all. */
 .zp-cover {
   position: absolute;
   display: none;
   box-sizing: border-box;
+  min-width: 24px;
+  min-height: 24px;
   border: 2px solid var(--zp-accent);
   border-radius: 4px;
   background: var(--zp-surface);
@@ -642,16 +653,61 @@ html.zp-station-page .zp-toast { bottom: calc(var(--zp-ospe-pad, 110px) + 4px); 
   color: var(--zp-accent);
 }
 
+/* a numbered box shows the number of its question */
+.zp-cover.is-linked::after {
+  content: attr(data-n);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 html.zp-station-page .zp-cover {
   display: block;
   opacity: 1;
-  transition: opacity 380ms ease, transform 380ms ease;
+  visibility: visible;
+  transition:
+    opacity 380ms ease,
+    transform 380ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    visibility 0s linear 0s;
 }
 
-html.zp-station-page .zp-station.is-revealed .zp-cover {
+/* a numbered box is a button for its question */
+html.zp-station-page .zp-cover.is-linked {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+html.zp-station-page .zp-cover.is-linked:active { transform: scale(0.94); }
+
+html.zp-station-page .zp-cover.is-linked:focus-visible {
+  outline: 2px solid var(--zp-text);
+  outline-offset: 2px;
+}
+
+/* a box and its question light up together (set from either one) */
+html.zp-station-page .zp-cover.is-hot {
+  background: var(--zp-accent);
+  box-shadow: 0 0 0 3px var(--zp-accent-soft);
+}
+
+html.zp-station-page .zp-cover.is-hot::after { color: var(--zp-bg); }
+
+/* during a timed station the boxes only mark the places, they cannot be tapped */
+html.zp-station-page .zp-station.is-locked .zp-cover.is-linked { cursor: default; }
+
+/* the box goes away: its own answer is open (or all answers are, for an unnumbered box) */
+html.zp-station-page .zp-station.is-revealed .zp-cover,
+html.zp-station-page .zp-cover.is-gone {
   opacity: 0;
   transform: scale(0.94);
+  visibility: hidden;
   pointer-events: none;
+  transition:
+    opacity 380ms ease,
+    transform 380ms ease,
+    visibility 0s linear 380ms;
 }
 
 /* ---------- the questions: rounded rows with the number inside (like the answer rows of the MCQ screen) ---------- */
@@ -694,6 +750,15 @@ main .zp-ospe .zp-station ol.zp-sq > li::before {
 main .zp-ospe .zp-station ol.zp-sq > li.is-open { border-color: var(--zp-accent); }
 
 main .zp-ospe .zp-station ol.zp-sq > li.is-open::before { border-color: var(--zp-accent); color: var(--zp-accent); }
+
+/* lit up while the mouse is on its cover on the picture */
+main .zp-ospe .zp-station ol.zp-sq > li.is-hot:not(.is-got):not(.is-missed) { border-color: var(--zp-accent); }
+
+main .zp-ospe .zp-station ol.zp-sq > li.is-hot:not(.is-got):not(.is-missed)::before {
+  border-color: var(--zp-accent);
+  background: var(--zp-accent);
+  color: var(--zp-bg);
+}
 
 /* marked: the row and its number turn green or red, like the correct and incorrect answers of the MCQ screen */
 main .zp-ospe .zp-station ol.zp-sq > li.is-got { border-color: var(--zp-clin); background: var(--zp-clin-soft); }
@@ -1008,6 +1073,8 @@ html.zp-station-page .zp-sq > li.is-open .zp-sq-answer {
   .zp-ospe-topic .zp-ospe-bar-track span,
   html.zp-station-page .zp-sq-answer,
   html.zp-station-page .zp-cover,
+  html.zp-station-page .zp-cover.is-gone,
+  html.zp-station-page .zp-station.is-revealed .zp-cover,
   html.zp-station-page .zp-sq-text::before { transition-duration: 0.01ms !important; transition-delay: 0s !important; }
   .zp-ospe-bar.is-in > *,
   .zp-ospe-strip,

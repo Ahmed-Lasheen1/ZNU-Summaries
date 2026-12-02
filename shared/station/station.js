@@ -19,6 +19,15 @@
      At the end there is a score by topic. Stations below 60 percent are remembered on this device.
      Switching to Study, switching to another browser tab or closing the page pauses the clock by itself,
      and the Mock exam tab returns exactly where the student stopped (tap Resume).
+   Numbered covers (the hide-one, reveal-one way of image occlusion):
+   - A picture with labels carries one cover box per labelled structure, and each cover has data-q="N",
+     the position of its question inside the station. The cover shows the number of that question.
+   - Opening a question's answer removes only its own cover. Show answers removes them all.
+   - Tapping a cover (or pressing Enter or Space on it) opens the answer of its question. Pointing at a cover
+     or at a question lights up the other one, so the student can see which belongs to which.
+   - The number on a cover is the question's position among the questions shown, so it stays right
+     when a mock shows only some of the questions. A cover whose question is not shown is removed.
+   - A cover without data-q (older pages) keeps the old behaviour: it fades when all the answers are shown.
    Every question is worth one point. Marks written in the markup (data-marks, zp-st-marks, zp-sq-marks) are ignored.
    Keyboard: left and right arrows change station, Space shows or hides all the answers, 1 to 9 show one answer.
    Listen and Draw work here too. While Listen reads, the answers open when it reaches them.
@@ -321,6 +330,17 @@
           li._question.setAttribute('aria-expanded', 'false')
         }
       })
+
+      /* a numbered cover (data-q="N") belongs to the N-th question of this station and is a button for it */
+      st._covers = [].slice.call(st.querySelectorAll('.zp-cover'))
+      st._covers.forEach(function (cover) {
+        var n = number(cover.getAttribute('data-q'), 0)
+        cover._li = n > 0 ? (st._qs[n - 1] || null) : null
+        if (!cover._li) return
+        cover.classList.add('is-linked')
+        cover.setAttribute('role', 'button')
+        cover.setAttribute('tabindex', '0')
+      })
     })
   }
 
@@ -341,8 +361,29 @@
     return { got: got, total: qs.length, marked: got + missed }
   }
 
-  /* the station counts as revealed when every one of its answers is open (the cover boxes fade away then) */
+  /* each numbered cover shows the number of its question (its place among the questions shown),
+     goes away when that answer is open, and is removed when its question is not part of this run */
+  function syncCovers(st) {
+    if (!st._covers || !st._covers.length) return
+    var vis = visibleQs(st)
+    var locked = st.classList.contains('is-locked')
+    st._covers.forEach(function (cover) {
+      var li = cover._li
+      if (!li) return
+      var pos = vis.indexOf(li)
+      var gone = pos < 0 || li.classList.contains('is-open')
+      cover.setAttribute('data-n', pos > -1 ? String(pos + 1) : '')
+      cover.classList.toggle('is-gone', gone)
+      cover.setAttribute('aria-hidden', String(gone))
+      cover.setAttribute('aria-disabled', String(locked))
+      cover.setAttribute('tabindex', gone || locked ? '-1' : '0')
+      cover.setAttribute('aria-label', 'Structure ' + (pos + 1) + (locked ? '' : ', tap to show its answer'))
+    })
+  }
+
+  /* the station counts as revealed when every one of its answers is open (the older, unnumbered cover boxes fade away then) */
   function syncStation(st) {
+    syncCovers(st)
     var qs = visibleQs(st).filter(function (li) { return li._hasAnswer })
     var all = qs.length > 0 && qs.every(function (li) { return li.classList.contains('is-open') })
     st.classList.toggle('is-revealed', all)
@@ -359,6 +400,30 @@
   function toggleQ(li) {
     if (!li || !li._hasAnswer || li._st.classList.contains('is-locked')) return
     setQ(li, !li.classList.contains('is-open'))
+  }
+
+  /* tapping a cover opens the answer of its question, and brings that question into view if it is off screen */
+  function openCover(cover) {
+    var li = cover && cover._li
+    if (!li || li.hidden || !li._hasAnswer || li._st.classList.contains('is-locked')) return
+    if (!li.classList.contains('is-open')) setQ(li, true)
+    var rect = li.getBoundingClientRect()
+    var low = window.innerHeight - (foot ? foot.offsetHeight : 0) - 12
+    if (rect.top < 8 || rect.bottom > low) {
+      try { li.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }) } catch (error) { li.scrollIntoView() }
+    }
+  }
+
+  /* pointing at a question lights up its cover and the other way round (mouse and pen only, harmless on touch) */
+  function hot(target, on) {
+    if (!target || !target.closest) return
+    var cover = target.closest('.zp-cover.is-linked')
+    var li = cover ? cover._li : target.closest('.zp-sq > li')
+    if (!li || !li._st) return
+    li.classList.toggle('is-hot', on)
+    li._st._covers.forEach(function (c) {
+      if (c._li === li) c.classList.toggle('is-hot', on)
+    })
   }
 
   function setMark(li, value) {
@@ -378,7 +443,7 @@
   /* closes the answers and forgets the marks */
   function resetStation(st) {
     st._qs.forEach(function (li) {
-      li.classList.remove('is-open', 'is-got', 'is-missed')
+      li.classList.remove('is-open', 'is-got', 'is-missed', 'is-hot')
       if (li._question) li._question.setAttribute('aria-expanded', 'false')
       ;[].forEach.call(li.querySelectorAll('.zp-sq-tick button'), function (button) {
         button.classList.remove('is-on')
@@ -386,6 +451,7 @@
       })
     })
     st.classList.remove('is-revealed')
+    syncCovers(st)
   }
 
   /* closes the answers but keeps the marks, so a station you come back to shows how you did */
@@ -395,6 +461,7 @@
       if (li._question) li._question.setAttribute('aria-expanded', 'false')
     })
     st.classList.remove('is-revealed')
+    syncCovers(st)
   }
 
   /* keeps the bar and the rail in step */
@@ -464,7 +531,7 @@
       bbtn('prev', 'Previous', { cls: 'zp-bar-nav', iconL: ICON.left, aria: 'Previous station', title: 'Previous station (\u2190)', disabled: idx === 0 }),
       bbtn('reveal', 'Show answers', { cls: 'zp-bar-wide zp-btn--main', title: 'Show or hide all the answers (Space)' }) + countChip(),
       bbtn('next', 'Next', { cls: 'zp-bar-nav', iconR: ICON.right, aria: 'Next station', title: 'Next station (\u2192)', disabled: idx === stations.length - 1 }),
-      '\u2190 \u2192 navigate \u00B7 Space show answers \u00B7 1\u20139 one answer'
+      '\u2190 \u2192 navigate \u00B7 Space show answers \u00B7 1\u20139 one answer \u00B7 tap a number on the picture'
     )
     showStation(stations[idx], { dir: dir })
     refreshBar()
@@ -722,7 +789,7 @@
     renderMark(true)
   }
 
-  /* draws the marking step: every answer open, a Got it or Missed it under each */
+  /* draws the marking step: every answer open (so every cover is gone), a Got it or Missed it under each */
   function renderMark(fresh) {
     var item = plan.items[plan.k]
     var last = plan.k === plan.items.length - 1
@@ -862,6 +929,11 @@
   function onPageClick(event) {
     var target = event.target
     if (!target || !target.closest) return
+    var cover = target.closest('.zp-cover.is-linked')
+    if (cover) {
+      openCover(cover)
+      return
+    }
     var mark = target.closest('[data-mark]')
     if (mark) {
       var row = mark.closest('li')
@@ -873,9 +945,15 @@
   }
 
   function onPageKey(event) {
-    if ((event.key === 'Enter' || event.key === ' ') && event.target.classList && event.target.classList.contains('zp-sq-text')) {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    var target = event.target
+    if (!target || !target.classList) return
+    if (target.classList.contains('zp-sq-text')) {
       event.preventDefault()
-      toggleQ(event.target.closest('li'))
+      toggleQ(target.closest('li'))
+    } else if (target.classList.contains('zp-cover') && target.classList.contains('is-linked')) {
+      event.preventDefault()
+      openCover(target)
     }
   }
 
@@ -963,6 +1041,8 @@
     })
     wrap.addEventListener('click', onPageClick)
     wrap.addEventListener('keydown', onPageKey)
+    wrap.addEventListener('mouseover', function (event) { hot(event.target, true) })
+    wrap.addEventListener('mouseout', function (event) { hot(event.target, false) })
     document.addEventListener('keydown', onKey)
     window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('load', syncPad)

@@ -5,7 +5,11 @@
    Android, Mac and computers: the file downloads directly.
    The pages carry their own numbers and have no margin, so the browser adds no header or footer.
    The PDF is always a clean version: the student's own notes (pen and highlighter) are not in it.
-   A station page (.zp-ospe) is split so that each station is one part that is never cut across two pages. */
+   A station page (.zp-ospe) is split so that each station is one part that is never cut across two pages.
+   A station that is taller than one page is continued on the next page: its picture and title stay on the
+   first page, and its questions follow one by one (the numbers carry on), so nothing is ever cut off or shrunk
+   until it cannot be read.
+   If the PDF cannot be built, the bar says why, and tapping Download PDF tries again. */
 (function () {
   var root = document.documentElement
   if (!root.classList.contains('zp-print-view')) return
@@ -115,6 +119,41 @@
     return wrapper
   }
 
+  /* a station that is taller than a page is cut into pieces that can sit on separate pages:
+     the first piece holds the title and the pictures, then one piece per question.
+     Every piece is dressed like the station, and the question numbers carry on across pieces. */
+  function stationPart(station, continued) {
+    var part = document.createElement('article')
+    part.className = station.className + ' zp-st-part' + (continued ? ' zp-st-cont' : '')
+    return part
+  }
+
+  function splitStation(station) {
+    var list = station.querySelector('ol.zp-sq')
+    if (!list) return null
+    var items = [].slice.call(list.children).filter(function (node) { return node.tagName === 'LI' })
+    if (!items.length) return null
+
+    var parts = []
+    var others = [].slice.call(station.children).filter(function (node) { return node !== list })
+    if (others.length) {
+      var head = stationPart(station, false)
+      others.forEach(function (node) { head.appendChild(node) })
+      parts.push(head)
+    }
+
+    items.forEach(function (li, index) {
+      var part = stationPart(station, parts.length > 0)
+      var ol = document.createElement('ol')
+      ol.className = list.className
+      ol.style.counterReset = 'zp-li ' + index
+      ol.appendChild(li)
+      part.appendChild(ol)
+      parts.push(part)
+    })
+    return parts
+  }
+
   function paginate(units) {
     var sheets = document.createElement('div')
     sheets.className = 'zp-sheets'
@@ -132,8 +171,9 @@
 
     newPage()
 
-    units.forEach(function (unit) {
-      var element = wrap(unit)
+    /* puts one element on the current page, or on a fresh page when it does not fit;
+       a station that is still too tall for a whole page is split into pieces and the pieces are placed instead */
+    function place(element, canSplit) {
       pageMain.appendChild(element)
 
       if (pageMain.scrollHeight > CAPACITY && pageMain.children.length > 1) {
@@ -141,12 +181,23 @@
         pageMain.appendChild(element)
       }
 
-      /* a single part taller than a page is scaled down to fit */
       if (pageMain.scrollHeight > CAPACITY) {
+        if (canSplit && element.classList.contains('zp-station')) {
+          var parts = splitStation(element)
+          if (parts && parts.length > 1) {
+            pageMain.removeChild(element)
+            parts.forEach(function (part) { place(part, false) })
+            return
+          }
+        }
+
+        /* a single part taller than a page is scaled down to fit */
         var factor = Math.max(0.55, (CAPACITY - 4) / pageMain.scrollHeight)
         element.style.zoom = String(factor)
       }
-    })
+    }
+
+    units.forEach(function (unit) { place(wrap(unit), true) })
 
     var pages = sheets.querySelectorAll('.zp-sheet')
     for (var i = 0; i < pages.length; i++) {
@@ -163,7 +214,7 @@
       var script = document.createElement('script')
       script.src = src
       script.onload = resolve
-      script.onerror = function () { reject(new Error('Could not load ' + src)) }
+      script.onerror = function () { reject(new Error('Could not load ' + src.split('/').slice(-1)[0])) }
       document.head.appendChild(script)
     })
   }
@@ -218,9 +269,11 @@
     }).then(function () {
       status.textContent = 'Your PDF is ready.'
       button.disabled = false
-    }, function () {
+    }, function (error) {
       pdfBlob = null
-      status.textContent = 'Could not make the PDF. Check your connection and try again.'
+      var reason = error && error.message ? String(error.message).replace(/\s+/g, ' ').slice(0, 100) : ''
+      if (window.console && console.error) console.error('ZNU Pulse PDF', error)
+      status.textContent = 'Could not make the PDF' + (reason ? ' (' + reason + ')' : '') + '. Tap Download PDF to try again.'
       button.disabled = false
     })
   }

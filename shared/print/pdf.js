@@ -235,6 +235,58 @@
     return name + '.pdf'
   }
 
+  /* html2canvas 1.4.1 cannot read the modern forms that a browser gives for color-mix() and similar,
+     such as color(srgb ...), and stops with "unsupported color function". Before each page is drawn,
+     every such colour in the copy of the page is turned into plain rgb (or removed when it sits in a
+     shadow or a gradient), so one stray modern colour can never stop the whole PDF. */
+  var MODERN = /(^|[^-\w])(color|oklch|oklab|lab|lch|hwb)\(/
+  var COLOR_PROPS = {
+    color: 'color',
+    backgroundColor: 'background-color',
+    borderTopColor: 'border-top-color',
+    borderRightColor: 'border-right-color',
+    borderBottomColor: 'border-bottom-color',
+    borderLeftColor: 'border-left-color',
+    outlineColor: 'outline-color',
+    textDecorationColor: 'text-decoration-color'
+  }
+  var DROP_PROPS = {
+    boxShadow: 'box-shadow',
+    textShadow: 'text-shadow',
+    backgroundImage: 'background-image',
+    borderImageSource: 'border-image-source'
+  }
+  var swatch = null
+
+  function plainColor(value) {
+    try {
+      if (!swatch) swatch = document.createElement('canvas').getContext('2d')
+      swatch.fillStyle = '#123456'
+      swatch.fillStyle = value
+      var result = swatch.fillStyle
+      return result === '#123456' ? null : result
+    } catch (error) {
+      return null
+    }
+  }
+
+  function sanitizeColors(clonedDoc) {
+    var view = clonedDoc.defaultView || window
+    var all = clonedDoc.querySelectorAll('.zp-sheet, .zp-sheet *')
+    for (var i = 0; i < all.length; i++) {
+      var node = all[i]
+      var computed = view.getComputedStyle(node)
+      Object.keys(COLOR_PROPS).forEach(function (prop) {
+        var value = computed[prop]
+        if (value && MODERN.test(value)) node.style.setProperty(COLOR_PROPS[prop], plainColor(value) || 'transparent', 'important')
+      })
+      Object.keys(DROP_PROPS).forEach(function (prop) {
+        var value = computed[prop]
+        if (value && MODERN.test(value)) node.style.setProperty(DROP_PROPS[prop], 'none', 'important')
+      })
+    }
+  }
+
   /* builds the whole PDF once, in the background, and keeps it in memory */
   function buildPdf() {
     button.disabled = true
@@ -251,7 +303,8 @@
             scale: 2,
             useCORS: true,
             backgroundColor: '#ffffff',
-            logging: false
+            logging: false,
+            onclone: sanitizeColors
           }).then(function (canvas) {
             if (index > 0) pdf.addPage()
             pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 296)

@@ -566,7 +566,6 @@ html.zp-station-page .zp-toast { bottom: calc(var(--zp-ospe-pad, 110px) + 4px); 
   height: 24px;
   padding: 0 10px;
   border: 1px solid var(--zp-accent);
-  border-color: color-mix(in srgb, var(--zp-accent) 40%, transparent);
   border-radius: 8px;
   background: var(--zp-accent-soft);
   font-weight: 800;
@@ -583,7 +582,6 @@ html.zp-station-page .zp-toast { bottom: calc(var(--zp-ospe-pad, 110px) + 4px); 
   max-width: 100%;
   padding: 3px 10px;
   border: 1px solid var(--zp-vio);
-  border-color: color-mix(in srgb, var(--zp-vio) 35%, transparent);
   border-radius: 999px;
   background: var(--zp-vio-soft);
   font-weight: 700;
@@ -593,6 +591,13 @@ html.zp-station-page .zp-toast { bottom: calc(var(--zp-ospe-pad, 110px) + 4px); 
 }
 
 .zp-station-title:not([data-topic])::after { display: none; }
+
+/* softer borders for the badge and the tag, on screen only: the PDF builder cannot read color-mix(),
+   so it must never meet it (the solid borders above are what the PDF view uses) */
+@supports (color: color-mix(in srgb, red 50%, blue)) {
+  html:not(.zp-print-view) .zp-st-name { border-color: color-mix(in srgb, var(--zp-accent) 40%, transparent); }
+  html:not(.zp-print-view) .zp-station-title::after { border-color: color-mix(in srgb, var(--zp-vio) 35%, transparent); }
+}
 
 /* the pictures */
 .zp-station-media {
@@ -1106,3 +1111,8 @@ html.zp-station-page .zp-sq > li.is-open .zp-sq-answer {
 }
 
 html.zp-print-view .zp-station-media { position: static; }
+
+/* the PDF view: a station taller than one page is continued on the next page (see print/pdf.js).
+   Every piece is a card of its own, the later pieces carry no title or picture. */
+html.zp-print-view .zp-st-part { margin-bottom: 10px; }
+html.zp-print-view .zp-st-cont { border-top-width: 1px; }

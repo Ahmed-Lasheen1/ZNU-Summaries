@@ -31,6 +31,8 @@
    Every question is worth one point. Marks written in the markup (data-marks, zp-st-marks, zp-sq-marks) are ignored.
    Keyboard: left and right arrows change station, Space shows or hides all the answers, 1 to 9 show one answer.
    Listen and Draw work here too. While Listen reads, the answers open when it reaches them.
+   The student's own ink needs nothing from this file: draw/draw.js ties every stroke to the part under the pen
+   (a question, an answer, or the picture) and keeps it there when answers open or the picture stays in view.
    Without this script, or in the PDF view, every station is simply shown one under the other with its answers.
    Storage is wrapped so the page keeps working where storage is blocked. */
 (function () {
@@ -63,7 +65,6 @@
   var plan = null
   var timer = null
   var saved = { missed: [], last: null }
-  var scrollWaiting = false
 
   /* ---------- small helpers ---------- */
   function readSaved() {
@@ -979,18 +980,6 @@
     }
   }
 
-  /* a picture that stays in view on a wide screen moves while scrolling, so the student's own ink on it is placed again */
-  function onScroll() {
-    if (scrollWaiting || !shown) return
-    if (!window.matchMedia || !window.matchMedia('(min-width: 1000px)').matches) return
-    if (!document.querySelector('.zp-ink')) return
-    scrollWaiting = true
-    window.requestAnimationFrame(function () {
-      scrollWaiting = false
-      window.dispatchEvent(new Event('resize'))
-    })
-  }
-
   function init() {
     wrap = document.querySelector('.zp-ospe')
     if (!wrap) return
@@ -1044,7 +1033,6 @@
     wrap.addEventListener('mouseover', function (event) { hot(event.target, true) })
     wrap.addEventListener('mouseout', function (event) { hot(event.target, false) })
     document.addEventListener('keydown', onKey)
-    window.addEventListener('scroll', onScroll, { passive: true })
     window.addEventListener('load', syncPad)
     if (window.ResizeObserver) new window.ResizeObserver(syncPad).observe(foot)
 

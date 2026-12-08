@@ -13,11 +13,25 @@
    - Erased strokes fade away. Undo and redo bring them back.
    - The bar remembers your colours, sizes and ruler choices.
 
-   How it stays in place: every stroke is tied to the part of the lesson it was drawn on (a "block") and stored
-   as fractions of that block, so the ink follows the text when the screen width, the text size or an opened card
-   changes the layout. Notes are saved on this device only (localStorage) and never appear in the PDF.
+   HOW THE INK STAYS IN PLACE (the rules the best annotation tools follow):
+   1. Every stroke is tied to ONE small part of the lesson (an "anchor"): the smallest part that is under the pen when
+      the stroke starts. A part that contains the pen always wins over a bigger one, so a stroke drawn on a question never
+      attaches to the picture that sits beside it. Question rows, their text and their answers, a written-question card's
+      question and answer, and a quick check's question and answer are separate anchors.
+   2. A stroke is stored as a distance from the top-left corner of its anchor, measured in widths of that anchor
+      (not as a share of its height). So when an answer opens and the anchor grows downward, the ink above stays put,
+      and it still follows when the text size or the screen width changes.
+   3. The ink is placed again whenever anything it depends on changes: the window, the text size, the size of an anchor
+      (a ResizeObserver watches each one), an answer opening or closing, and every frame of an animation that moves the layout.
+      Only the lines that changed are touched, so this stays cheap.
+   4. An anchor that is "sticky" (the picture that stays in view beside the questions) holds its own ink inside itself, so the
+      ink moves with the picture natively, with no lag and no jumping while scrolling. Everything else is drawn on one layer over the page.
+   5. Ink on a part that is hidden (a closed answer, a station that is not shown, a card filtered out) is hidden with it
+      and comes back when the part is shown again.
+
+   Notes are saved on this device only (localStorage) and never appear in the PDF.
    Storage is wrapped so the tool keeps working where storage is blocked (notes then last for this visit).
-   Ink is drawn as vector paths in one layer over the page, so long lessons cost no memory.
+   Notes saved by older versions (stored as shares of the height) still load and still show in the right place.
    Hand tool: switches drawing off so the page scrolls normally. */
 (function () {
   var root = document.documentElement
@@ -37,6 +51,10 @@
   var HOLD_MS = 520
   var HOLD_SLOP = 4
   var MORPH_MS = 170
+  var SETTLE_MS = 650      /* how long the ink is placed again, every frame, after something starts to move the layout */
+
+  /* a part that has its own pieces: written-question cards and quick checks. Their pieces are separate anchors. */
+  var PART_ROOT = '.zp-qa, details.zp-recall'
 
   var PEN = [['ink', 'var(--zp-text)', 'Black'], ['red', '#e11d48', 'Red'], ['blue', '#2563eb', 'Blue'], ['green', '#059669', 'Green']]
   var HI = [['y', '#facc15', 'Yellow'], ['g', '#4ade80', 'Green'], ['p', '#f472b6', 'Pink'], ['b', '#60a5fa', 'Blue']]
@@ -67,11 +85,15 @@
   var layer = null
   var gMain = null
   var gGhost = null
+  var layerW = -1
+  var layerH = -1
   var surface = null
   var bar = null
   var ring = null
   var parts = {}
   var frame = 0
+  var loopFrame = 0
+  var settleUntil = 0
   var saveTimer = null
   var msgTimer = null
   var confirmTimer = null
@@ -80,6 +102,10 @@
   var live = null
   var erasing = null
   var serial = 0
+  var stampCounter = 0
+  var hostList = []
+  var watcher = null
+  var sigCache = typeof WeakMap === 'function' ? new WeakMap() : null
 
   /* ---------- storage ---------- */
   function load() {
@@ -104,10 +130,13 @@
     try { window.localStorage.setItem(PREF_KEY, JSON.stringify(prefs)) } catch (error) { /* blocked */ }
   }
 
+  /* u = 1 means the points are measured in widths of the anchor (the current way). A stroke without u is an older one,
+     measured as shares of the anchor's width and height, and is still drawn that way. */
   function clean(s) {
     var out = { i: s.i, t: s.t, c: s.c, a: s.a, g: s.g, p: s.p }
     if (s.z !== undefined && s.z !== 1) out.z = s.z
     if (s.sh) out.sh = s.sh
+    if (s.u) out.u = 1
     return out
   }
 
@@ -136,39 +165,154 @@
     }, 400)
   }
 
-  /* ---------- blocks: the parts of the page that strokes are tied to ---------- */
-  function flat(el, list) {
-    if (el.classList.contains('zp-section') || el.classList.contains('zp-qa-list')) {
-      ;[].forEach.call(el.children, function (child) { flat(child, list) })
-    } else if (el.classList.contains('zp-ospe')) {
-      ;[].forEach.call(el.children, function (station) {
-        ;[].forEach.call(station.children, function (part) { list.push(part) })
+  /* ---------- anchors: the small parts of the page that strokes are tied to ---------- */
+  function normal(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim()
+  }
+
+  function base(el) {
+    return el.tagName + ':' + normal(el.textContent).slice(0, 24)
+  }
+
+  /* the position of el inside rootEl as child numbers, for example "2.0.1" */
+  function pathIn(el, rootEl) {
+    var list = []
+    var node = el
+    while (node && node !== rootEl && node.parentNode) {
+      list.unshift([].indexOf.call(node.parentNode.children, node))
+      node = node.parentNode
+    }
+    return list.join('.')
+  }
+
+  function computeSignature(el) {
+    var station = el.closest ? el.closest('.zp-station') : null
+    if (station) {
+      var all = document.querySelectorAll('.zp-station')
+      return 'ST' + [].indexOf.call(all, station) + ':' + pathIn(el, station)
+    }
+    var part = el.closest ? el.closest(PART_ROOT) : null
+    if (part && part !== el) return base(part) + '#' + pathIn(el, part)
+    return base(el)
+  }
+
+  /* a name for an anchor that survives reloads. The name is worked out once and remembered. */
+  function signature(el) {
+    if (sigCache) {
+      var hit = sigCache.get(el)
+      if (hit) return hit
+    }
+    var sig = computeSignature(el)
+    if (sigCache) sigCache.set(el, sig)
+    return sig
+  }
+
+  function add(el, all, pick, anchor) {
+    all.push(el)
+    if (anchor !== false) pick.push(el)
+  }
+
+  function collectStation(part, all, pick) {
+    if (part.tagName === 'OL' && part.classList.contains('zp-sq')) {
+      /* the whole list is only kept so that notes from older versions can still find it */
+      add(part, all, pick, false)
+      ;[].forEach.call(part.children, function (li) {
+        add(li, all, pick)
+        var text = li.querySelector('.zp-sq-text')
+        var answer = li.querySelector('.zp-sq-answer')
+        if (text) add(text, all, pick)
+        if (answer) add(answer, all, pick)
       })
     } else {
-      list.push(el)
+      add(part, all, pick)
     }
   }
 
+  function collect(el, all, pick) {
+    var c = el.classList
+    if (c.contains('zp-section') || c.contains('zp-qa-list')) {
+      ;[].forEach.call(el.children, function (child) { collect(child, all, pick) })
+      return
+    }
+    if (c.contains('zp-ospe')) {
+      ;[].forEach.call(el.children, function (station) {
+        ;[].forEach.call(station.children, function (part) { collectStation(part, all, pick) })
+      })
+      return
+    }
+    if (c.contains('zp-qa')) {
+      add(el, all, pick)
+      var q = el.querySelector('.zp-qa-q')
+      var body = el.querySelector('.zp-qa-body')
+      if (q) add(q, all, pick)
+      if (body) add(body, all, pick)
+      return
+    }
+    if (el.tagName === 'DETAILS' && c.contains('zp-recall')) {
+      add(el, all, pick)
+      var summary = el.querySelector('summary')
+      var answer = el.querySelector('.zp-recall-answer')
+      if (summary) add(summary, all, pick)
+      if (answer) add(answer, all, pick)
+      return
+    }
+    add(el, all, pick)
+  }
+
+  /* all: every anchor a saved stroke can be found in. pick: the ones a new stroke may start on. */
   function blocks() {
+    var all = []
+    var pick = []
     var main = document.querySelector('main')
-    var list = []
-    if (!main) return list
-    ;[].forEach.call(main.children, function (child) { flat(child, list) })
-    return list
+    if (!main) return { all: all, pick: pick }
+    ;[].forEach.call(main.children, function (child) { collect(child, all, pick) })
+    return { all: all, pick: pick }
   }
 
-  function signature(el) {
-    var station = el.parentNode && el.parentNode.classList && el.parentNode.classList.contains('zp-station') ? el.parentNode : null
-    if (station) {
-      var all = [].slice.call(document.querySelectorAll('.zp-station'))
-      return 'ST' + all.indexOf(station) + ':' + [].indexOf.call(station.children, el)
+  /* what is known about an anchor right now: its box, whether it can be seen, whether it is sticky.
+     One reading per anchor and per pass (the stamp), so the page is never asked twice. */
+  function measure(el, stamp) {
+    if (el._zpStamp === stamp) return el._zpInfo
+    var info = { ok: false }
+    var r = el.getBoundingClientRect()
+    if (r.width > 0 && r.height > 0) {
+      var det = el.closest ? el.closest('details') : null
+      var inClosed = det && det !== el && !det.open && !(el.closest('summary'))
+      var cs = window.getComputedStyle(el)
+      if (!inClosed && cs.visibility !== 'hidden') {
+        var ow = el.offsetWidth || r.width
+        var scale = ow ? r.width / ow : 1
+        if (!(scale > 0.2 && scale < 5)) scale = 1
+        info.ok = true
+        info.r = r
+        info.sticky = cs.position === 'sticky'
+        info.ow = ow
+        info.oh = el.offsetHeight || r.height
+        info.scale = scale
+        info.cl = el.clientLeft || 0
+        info.ct = el.clientTop || 0
+      }
     }
-    return el.tagName + ':' + String(el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 24)
+    el._zpStamp = stamp
+    el._zpInfo = info
+    return info
+  }
+
+  function resolveAll(all) {
+    var sigs = all.map(signature)
+    var lookup = Object.create(null)
+    sigs.forEach(function (sig, i) { if (lookup[sig] === undefined) lookup[sig] = i })
+    strokes.forEach(function (s) {
+      var el = null
+      if (all[s.a] && sigs[s.a] === s.g) el = all[s.a]
+      else if (lookup[s.g] !== undefined) el = all[lookup[s.g]]
+      s._el = el
+    })
   }
 
   function colorOf(key) {
-    var all = PEN.concat(HI)
-    for (var i = 0; i < all.length; i++) if (all[i][0] === key) return all[i][1]
+    var list = PEN.concat(HI)
+    for (var i = 0; i < list.length; i++) if (list[i][0] === key) return list[i][1]
     return 'var(--zp-text)'
   }
 
@@ -331,7 +475,7 @@
     return null
   }
 
-  /* ---------- drawing the layer ---------- */
+  /* ---------- drawing the layers ---------- */
   function ensureLayer() {
     if (layer) return
     layer = document.createElementNS(NS, 'svg')
@@ -342,6 +486,22 @@
     layer.appendChild(gMain)
     layer.appendChild(gGhost)
     document.body.appendChild(layer)
+  }
+
+  /* a sticky anchor (the picture that stays in view) holds its own ink, so the ink moves with it natively */
+  function hostFor(el) {
+    var host = el._zpHost
+    if (host) return host
+    var box = document.createElementNS(NS, 'svg')
+    box.setAttribute('class', 'zp-ink-host')
+    box.setAttribute('aria-hidden', 'true')
+    var g = document.createElementNS(NS, 'g')
+    box.appendChild(g)
+    el.appendChild(box)
+    host = { svg: box, g: g }
+    el._zpHost = host
+    hostList.push(el)
+    return host
   }
 
   function pathData(pts, sharp) {
@@ -373,55 +533,125 @@
     return path
   }
 
-  function resolveAll(list) {
-    var sigs = list.map(signature)
-    strokes.forEach(function (s) {
-      var el = null
-      if (list[s.a] && sigs[s.a] === s.g) {
-        el = list[s.a]
-      } else {
-        var found = sigs.indexOf(s.g)
-        if (found > -1) el = list[found]
-      }
-      s._el = el
-    })
+  /* the line of a saved stroke is made once and only changed when its shape or width changes */
+  function strokePath(s) {
+    if (s._path) return s._path
+    var path = document.createElementNS(NS, 'path')
+    path.setAttribute('class', s.t === 'h' ? 'zp-ink-h' : 'zp-ink-p')
+    path.style.stroke = colorOf(s.c)
+    if (s.t === 'h') path.style.strokeLinecap = 'butt'
+    path._s = s
+    s._path = path
+    return path
+  }
+
+  function sweep(group, stamp) {
+    var node = group.firstChild
+    while (node) {
+      var next = node.nextSibling
+      if (node._s && node._s._seen !== stamp) group.removeChild(node)
+      node = next
+    }
   }
 
   function render() {
     frame = 0
-    if (!strokes.length && !live) {
-      if (gMain) while (gMain.firstChild) gMain.removeChild(gMain.firstChild)
-      return
-    }
+    if (!layer && !strokes.length && !live) return
     ensureLayer()
+
+    var stamp = ++stampCounter
     var sx = window.pageXOffset || 0
     var sy = window.pageYOffset || 0
     var width = root.clientWidth
     var height = Math.ceil(document.body.getBoundingClientRect().bottom + sy)
-    layer.setAttribute('width', String(width))
-    layer.setAttribute('height', String(height))
-    layer.style.width = width + 'px'
-    layer.style.height = height + 'px'
-    while (gMain.firstChild) gMain.removeChild(gMain.firstChild)
+    if (width !== layerW || height !== layerH) {
+      layerW = width
+      layerH = height
+      layer.setAttribute('width', String(width))
+      layer.setAttribute('height', String(height))
+      layer.style.width = width + 'px'
+      layer.style.height = height + 'px'
+    }
 
-    resolveAll(blocks())
+    if (strokes.length) resolveAll(blocks().all)
+
     strokes.forEach(function (s) {
       s._d = null
-      if (!s._el) return
-      var r = s._el.getBoundingClientRect()
-      if (!r.width || !r.height) return
+      var el = s._el
+      if (!el) return
+      var info = measure(el, stamp)
+      if (!info.ok) return
+
+      var r = info.r
+      var w = r.width
       var pts = s.p.map(function (q) {
-        return [r.left + sx + q[0] * r.width, r.top + sy + q[1] * r.height]
+        return [r.left + sx + q[0] * w, r.top + sy + q[1] * (s.u ? w : r.height)]
       })
       s._d = pts
-      gMain.appendChild(makePath(s.t, s.c, pts, s.z, isSharp(s.sh)))
+
+      var target = gMain
+      var local = pts
+      var lineWidth = widthOf(s.t, s.z)
+      if (info.sticky) {
+        target = hostFor(el).g
+        local = s.p.map(function (q) {
+          return [q[0] * info.ow - info.cl, (s.u ? q[1] * info.ow : q[1] * info.oh) - info.ct]
+        })
+        lineWidth = Math.round(lineWidth / info.scale * 100) / 100
+      }
+
+      var path = strokePath(s)
+      var d = pathData(local, isSharp(s.sh))
+      if (path._d !== d) {
+        path.setAttribute('d', d)
+        path._d = d
+      }
+      if (path._w !== lineWidth) {
+        path.style.strokeWidth = String(lineWidth)
+        path.style.setProperty('--w', String(lineWidth))
+        path._w = lineWidth
+      }
+      if (path.parentNode !== target) target.appendChild(path)
+      s._seen = stamp
     })
-    if (live) gMain.appendChild(live.path)
+
+    sweep(gMain, stamp)
+    hostList.forEach(function (el) { sweep(el._zpHost.g, stamp) })
+    if (live && live.path.parentNode !== gMain) gMain.appendChild(live.path)
+
+    watchAnchors()
   }
 
   function schedule() {
     if (frame) return
     frame = window.requestAnimationFrame(render)
+  }
+
+  /* places the ink again, every frame, for a short time: an answer that is opening or a card that is sliding
+     moves the layout without any event that says so while it moves */
+  function settle(ms) {
+    if (!strokes.length && !live) return
+    settleUntil = Math.max(settleUntil, Date.now() + (ms || SETTLE_MS))
+    if (loopFrame) return
+    loopFrame = window.requestAnimationFrame(loop)
+  }
+
+  function loop() {
+    loopFrame = 0
+    render()
+    if (Date.now() < settleUntil) loopFrame = window.requestAnimationFrame(loop)
+  }
+
+  /* every anchor that holds ink is watched, so ink follows when its anchor changes size */
+  function watchAnchors() {
+    if (!window.ResizeObserver) return
+    if (!watcher) watcher = new window.ResizeObserver(schedule)
+    strokes.forEach(function (s) {
+      if (s._el && !s._el._zpWatched) {
+        s._el._zpWatched = true
+        watcher.observe(s._el)
+      }
+    })
   }
 
   /* ---------- erasing ---------- */
@@ -477,17 +707,23 @@
   }
 
   /* ---------- pointer handling ---------- */
-  function anchorAt(x, y, list) {
-    var best = -1
-    var bestDistance = 1e9
+
+  /* The anchor for a new stroke: among the parts that can be seen, the one the pen is inside (the smallest, when
+     several contain it). When the pen starts in a gap between parts, the nearest part, measured in both directions. */
+  function anchorAt(x, y, list, stamp) {
+    var best = null
+    var bestDistance = 1e12
     var bestArea = 1e12
-    list.forEach(function (el, i) {
-      var r = el.getBoundingClientRect()
-      if (!r.width || !r.height) return
-      var d = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0)
+    list.forEach(function (el) {
+      var info = measure(el, stamp)
+      if (!info.ok) return
+      var r = info.r
+      var dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0)
+      var dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0)
+      var d = Math.sqrt(dx * dx + dy * dy)
       var area = r.width * r.height
-      if (d < bestDistance || (d === bestDistance && area < bestArea)) {
-        best = i
+      if (d < bestDistance - 0.5 || (d <= bestDistance + 0.5 && area < bestArea)) {
+        best = el
         bestDistance = d
         bestArea = area
       }
@@ -500,6 +736,11 @@
     var pts = cur.pts.map(function (q) { return [q[0] + cur.sx, q[1] + cur.sy] })
     var sharp = cur.line || (cur.snapped && isSharp(cur.snapped.sh))
     live.path.setAttribute('d', pathData(pts, !!sharp && !cur.morphing))
+  }
+
+  function dropLive() {
+    if (live && live.path && live.path.parentNode) live.path.parentNode.removeChild(live.path)
+    live = null
   }
 
   function addPoint(x, y) {
@@ -586,23 +827,24 @@
       return
     }
 
-    var list = blocks()
-    var index = anchorAt(event.clientX, event.clientY, list)
-    if (index < 0) {
+    var stamp = ++stampCounter
+    var pack = blocks()
+    var anchor = anchorAt(event.clientX, event.clientY, pack.pick, stamp)
+    if (!anchor) {
       pointer = null
       return
     }
     var type = tool === 'pen' ? 'p' : 'h'
     var color = tool === 'pen' ? prefs.pc : prefs.hc
     var z = tool === 'pen' ? prefs.pz : prefs.hz
-    var rect = list[index].getBoundingClientRect()
+    var rect = anchor.getBoundingClientRect()
     ensureLayer()
     cur = {
       t: type,
       c: color,
       z: z,
-      a: index,
-      g: signature(list[index]),
+      a: pack.all.indexOf(anchor),
+      g: signature(anchor),
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       sx: window.pageXOffset || 0,
       sy: window.pageYOffset || 0,
@@ -678,7 +920,9 @@
     if (cur.snapped && cur.morphing) points = cur.snapped.target || points
     if (points.length === 1) points = [points[0], [points[0][0], points[0][1]]]
     var r = cur.rect
+    var w = r.width || 1
     serial += 1
+    /* measured from the top-left corner of the anchor, in widths of the anchor (u = 1) */
     var stroke = {
       i: Date.now().toString(36) + serial,
       t: cur.t,
@@ -686,7 +930,8 @@
       z: cur.z,
       a: cur.a,
       g: cur.g,
-      p: points.map(function (q) { return [round((q[0] - r.left) / r.width), round((q[1] - r.top) / r.height)] })
+      u: 1,
+      p: points.map(function (q) { return [round((q[0] - r.left) / w), round((q[1] - r.top) / w)] })
     }
     if (cur.snapped) stroke.sh = cur.snapped.sh
     else if (cur.line) stroke.sh = 'l'
@@ -695,7 +940,7 @@
     if (undoStack.length > 150) undoStack.shift()
     redoStack = []
     cur = null
-    live = null
+    dropLive()
     render()
     save()
     updateButtons()
@@ -706,7 +951,7 @@
     pointer = null
     if (cur) clearTimeout(cur.timer)
     cur = null
-    live = null
+    dropLive()
     if (erasing && erasing.length) {
       undoStack.push({ k: 'del', list: erasing })
       save()
@@ -1013,7 +1258,7 @@
     pointer = null
     if (cur) clearTimeout(cur.timer)
     cur = null
-    live = null
+    dropLive()
     resetConfirm()
     hideRing()
     bar.hidden = true
@@ -1044,9 +1289,32 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(schedule)
   }
 
+  /* things that move the layout without a resize: a transition or an animation that changes size or position */
+  var MOVES = /grid|height|width|margin|padding|transform|top|left|right|bottom|flex|inset/
+
+  function ignored(target) {
+    return !!(target && target.closest && target.closest('.zp-ink, .zp-ink-host, .zp-draw-bar, .zp-draw-ring, .zp-tools, .zp-listen, .zp-toast, .zp-confetti, .zp-here'))
+  }
+
+  function onMotion(event) {
+    if (!strokes.length || ignored(event.target)) return
+    if (event.type === 'transitionrun' && !MOVES.test(event.propertyName || '')) return
+    settle(SETTLE_MS)
+  }
+
   window.addEventListener('resize', schedule)
-  /* the lesson's own fade-in moves parts a few pixels until they appear, so the ink is placed again after it */
+  /* an answer or a card opening and closing, and parts that fade or slide in */
+  document.addEventListener('transitionrun', onMotion, true)
+  document.addEventListener('transitionstart', onMotion, true)
+  document.addEventListener('animationstart', onMotion, true)
   document.addEventListener('transitionend', schedule, true)
+  document.addEventListener('animationend', schedule, true)
+  /* a quick check opens or closes at once (no transition), and any tap may open something in a browser without those events */
+  document.addEventListener('toggle', schedule, true)
+  document.addEventListener('click', function (event) {
+    if (!strokes.length || ignored(event.target)) return
+    settle(SETTLE_MS)
+  }, true)
 
   function watch() {
     if (window.ResizeObserver) new window.ResizeObserver(schedule).observe(document.body)

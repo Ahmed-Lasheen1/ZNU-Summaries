@@ -8,6 +8,14 @@
    - The first sentence is spoken straight inside the tap, because iPhone only allows speech that starts from a tap.
    - Events from a sentence that was cancelled are ignored.
    - A sentence that never starts is tried once more, and one that never ends is moved past.
+
+   PAUSES. The Web Speech API has no pause control of its own (SSML breaks are ignored by most voices),
+   so the silences are made here with timers, the way read-aloud players do it:
+   - a short silence between two sentences of the same passage,
+   - a longer silence between two passages (a bullet, a paragraph, a table row),
+   - the longest silence after a heading.
+   The length after a passage comes from reading.js (the "wait" of each item). Short silences are shortened a little
+   at fast speeds and lengthened at slow speeds. A long wait (a quick-check thinking time of 2 seconds or more) is never changed.
    If the browser cannot speak, window.zpSpeech.supported is false and nothing else happens. */
 (function () {
   var synth = window.speechSynthesis
@@ -16,6 +24,13 @@
   var CHUNK_MAX = 170      /* longest piece of text spoken at once, in characters */
   var START_WAIT = 4000    /* milliseconds to wait for a sentence to start before trying once more */
   var AFTER_CANCEL = 60    /* milliseconds between cancelling and speaking again (Safari needs this) */
+
+  var GAP_SENTENCE = 220   /* silence after a sentence that ends a thought, inside one passage */
+  var GAP_CLAUSE = 70      /* silence after a piece cut at a comma or a semicolon */
+  var GAP_ITEM = 450       /* silence after a passage when reading.js does not say otherwise */
+  var LONG_WAIT = 2000     /* a wait this long is a thinking time and is never scaled with the speed */
+
+  var ENDS_SENTENCE = /[.!?]["'\u201D\u2019)\]]*$/
 
   /* ---------- voices ---------- */
   var voiceList = []
@@ -171,6 +186,8 @@
     var timer = null
     var guard = null
     var current = null     /* keeps the sentence alive, some browsers lose it otherwise */
+    var gapping = false    /* true while the player is in one of its silences */
+    var carryOn = false    /* the player was paused inside a silence: go on with the NEXT sentence */
     var handlers = { item: [], state: [], end: [], error: [] }
 
     function emit(name, value) {
@@ -202,6 +219,7 @@
       timer = null
       guard = null
       current = null
+      gapping = false
       if (!keepSound) {
         try { synth.cancel() } catch (error) { /* ignore */ }
       }
@@ -209,40 +227,73 @@
 
     function fail(reason) {
       halt()
+      carryOn = false
       setState('paused')
       emit('error', reason || 'error')
     }
 
     function finish() {
       halt()
+      carryOn = false
       ended = true
       chunk = 0
       setState('idle')
       emit('end')
     }
 
-    function advance(mine) {
+    /* the silence after the current sentence. Short silences follow the speed a little, long thinking times do not. */
+    function scaled(ms) {
+      if (ms >= LONG_WAIT) return ms
+      return Math.round(ms / Math.sqrt(rate))
+    }
+
+    function gapAfter(entry, index) {
+      if (index + 1 < entry.chunks.length) {
+        return scaled(ENDS_SENTENCE.test(entry.chunks[index]) ? GAP_SENTENCE : GAP_CLAUSE)
+      }
+      return scaled(entry.wait)
+    }
+
+    /* moves to the next sentence, or to the first sentence of the next passage, and speaks it */
+    function forward(mine) {
       if (mine !== token) return
-      clearTimeout(guard)
       var entry = items[item]
+      if (!entry) return
       if (chunk + 1 < entry.chunks.length) {
         chunk += 1
         speak(mine, 0)
         return
       }
-      var next = function () {
-        if (mine !== token) return
-        if (item + 1 >= items.length) {
-          finish()
-          return
-        }
-        item += 1
-        chunk = 0
-        emit('item', item)
-        speak(mine, 0)
+      if (item + 1 >= items.length) {
+        finish()
+        return
       }
-      if (entry.wait) timer = setTimeout(next, entry.wait)
-      else next()
+      item += 1
+      chunk = 0
+      emit('item', item)
+      speak(mine, 0)
+    }
+
+    function advance(mine) {
+      if (mine !== token) return
+      clearTimeout(guard)
+      var entry = items[item]
+      var lastChunk = chunk + 1 >= entry.chunks.length
+      if (lastChunk && item + 1 >= items.length) {
+        finish()
+        return
+      }
+      var gap = gapAfter(entry, chunk)
+      if (gap > 0) {
+        gapping = true
+        timer = setTimeout(function () {
+          if (mine !== token) return
+          gapping = false
+          forward(mine)
+        }, gap)
+      } else {
+        forward(mine)
+      }
     }
 
     function speak(mine, attempt) {
@@ -308,26 +359,37 @@
       }
     }
 
-    /* starts speaking from the current place */
+    /* starts speaking from the current place. If the player was in a silence (paused or changing speed or voice
+       between two sentences), the sentence before the silence was already spoken, so it goes on with the next one. */
     function begin() {
+      var skip = carryOn || gapping
+      carryOn = false
       var busy = false
       try { busy = !!(synth.speaking || synth.pending) } catch (error) { busy = false }
       halt(!busy)
       setState('playing')
       var mine = token
+      var go = function () {
+        if (skip) forward(mine)
+        else speak(mine, 0)
+      }
       if (busy) {
-        timer = setTimeout(function () { speak(mine, 0) }, AFTER_CANCEL)
+        timer = setTimeout(go, AFTER_CANCEL)
       } else {
         /* nothing was playing: speak at once, so the tap that started it still counts */
-        speak(mine, 0)
+        go()
       }
     }
 
     function load(list) {
       halt()
+      carryOn = false
       items = list.map(function (entry) {
         var chunks = split(entry.text)
-        return { chunks: chunks.length ? chunks : [String(entry.text)], wait: entry.wait || 0 }
+        return {
+          chunks: chunks.length ? chunks : [String(entry.text)],
+          wait: typeof entry.wait === 'number' ? entry.wait : GAP_ITEM
+        }
       })
       item = 0
       chunk = 0
@@ -341,11 +403,15 @@
         item = clamp(index)
         chunk = 0
         ended = false
+        carryOn = false
+        gapping = false
         emit('item', item)
       } else if (ended) {
         item = 0
         chunk = 0
         ended = false
+        carryOn = false
+        gapping = false
         emit('item', item)
       }
       begin()
@@ -353,12 +419,15 @@
 
     function pause() {
       if (state !== 'playing') return
+      var inGap = gapping
       halt()
+      carryOn = inGap
       setState('paused')
     }
 
     function stop() {
       halt()
+      carryOn = false
       ended = false
       setState('idle')
     }
@@ -368,6 +437,8 @@
       item = clamp(index)
       chunk = 0
       ended = false
+      carryOn = false
+      gapping = false
       emit('item', item)
       if (state === 'playing') begin()
       else setState('paused')

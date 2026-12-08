@@ -1,13 +1,28 @@
 /* LISTEN, READING: walks through the lesson and builds the list of things to speak, in page order.
-   Each entry holds the element to highlight and the text to say.
+   Each entry holds the element to highlight, the text to say and the silence to leave after it.
    Nothing here changes the lesson page. It only reads it.
 
-   Two things are easy to edit below:
-   - RECALL_WAIT: the silent gap between a quick-check question and its answer.
+   Things that are easy to edit below:
+   - PAUSE: how long the voice stays silent after each kind of passage (in milliseconds).
+     A heading gets the longest silence, a bullet the shortest. speech.js shortens these a little at fast speeds.
+   - RECALL_WAIT: the silent gap between a quick-check question and its answer (a thinking time).
    - WORDS: words the voice pronounces badly. Add a line [written, spoken] and it is fixed everywhere.
    Symbols, units and ranges are already handled in REPLACEMENTS. */
 (function () {
   var RECALL_WAIT = 4000
+
+  /* silence after a passage, in milliseconds */
+  var PAUSE = {
+    meta: 1000,      /* the lesson title block */
+    h2: 900,         /* a section title */
+    h3: 650,         /* a subheading */
+    h4: 550,
+    paragraph: 550,
+    item: 400,       /* a bullet, a table row, a tile, a mapping row */
+    lastItem: 700,   /* the last bullet or row of a list, so the next part starts clearly */
+    small: 300,      /* a short label that leads straight into its text (a step title) */
+    other: 500
+  }
 
   /* Add pronunciation fixes here, for example: ['PVLNT', 'P V L N T'] */
   var WORDS = []
@@ -16,7 +31,7 @@
   var SKIP = [
     '.zp-done-btn', '.zp-recall-progress', '.zp-source', '.zp-lesson-illustration', '.zp-toast',
     '.zp-confetti', '.zp-zoom', '.zp-here', '.zp-listen', '.zp-tools', '.zp-progress', '.zp-footer',
-    '.zp-pdf-bar', '.zp-qa-rate', '.zp-qa-src', '.zp-sq-tick', '.zp-qa-bar', '.zp-qa-count', '.zp-qa-none', '.zp-ink', '.zp-draw-surface', '.zp-draw-bar', '.zp-resume', '.zp-ospe-ui', '.zp-ospe-foot',
+    '.zp-pdf-bar', '.zp-qa-rate', '.zp-qa-src', '.zp-sq-tick', '.zp-qa-bar', '.zp-qa-count', '.zp-qa-none', '.zp-ink', '.zp-ink-host', '.zp-draw-surface', '.zp-draw-bar', '.zp-resume', '.zp-ospe-ui', '.zp-ospe-foot',
     'script', 'style', 'noscript', 'svg', 'template', '[hidden]', '[data-zp-listen="skip"]'
   ].join(', ')
 
@@ -131,10 +146,30 @@
     return [].slice.call(parent.querySelectorAll(selector))
   }
 
+  /* how long the voice stays silent after this passage */
+  function pauseFor(el) {
+    if (!el || !el.tagName) return PAUSE.other
+    var tag = el.tagName
+    if (tag === 'H2') return PAUSE.h2
+    if (tag === 'H3') return PAUSE.h3
+    if (tag === 'H4') return PAUSE.h4
+    if (tag === 'LI' || tag === 'TR') return el.nextElementSibling ? PAUSE.item : PAUSE.lastItem
+    if (tag === 'P') return PAUSE.paragraph
+    var c = el.classList
+    if (c.contains('zp-meta')) return PAUSE.meta
+    if (c.contains('zp-flow-title')) return PAUSE.small
+    if (c.contains('zp-glance-item') || c.contains('zp-map-row') || c.contains('zp-layer-name')) {
+      return el.nextElementSibling ? PAUSE.item : PAUSE.lastItem
+    }
+    if (c.contains('zp-glance-lead') || c.contains('zp-short') || c.contains('zp-rule')) return PAUSE.paragraph
+    return PAUSE.other
+  }
+
+  /* wait: the silence after this passage in milliseconds. Leave it out to use the normal one for this kind of passage. */
   function push(el, text, wait) {
     var spoken = sentence(text)
     if (!/[A-Za-z0-9]/.test(spoken)) return
-    items.push({ el: el, text: spoken, wait: wait || 0, sec: sections.length - 1 })
+    items.push({ el: el, text: spoken, wait: typeof wait === 'number' ? wait : pauseFor(el), sec: sections.length - 1 })
   }
 
   /* ---------- how each part of a lesson is spoken ---------- */
@@ -209,7 +244,7 @@
   function recall(el) {
     var summary = el.querySelector('summary')
     var answer = el.querySelector('.zp-recall-answer')
-    push(el, 'Quick check. ' + (summary ? textOf(summary) : ''), answer ? RECALL_WAIT : 0)
+    push(el, 'Quick check. ' + (summary ? textOf(summary) : ''), answer ? RECALL_WAIT : undefined)
     if (answer) push(el, 'Answer. ' + textOf(answer))
   }
 
@@ -219,7 +254,7 @@
   function qa(el) {
     var q = el.querySelector('.zp-qa-q')
     var body = el.querySelector('.zp-qa-body')
-    push(q || el, 'Question. ' + (q ? textOf(q) : ''), body ? RECALL_WAIT : 0)
+    push(q || el, 'Question. ' + (q ? textOf(q) : ''), body ? RECALL_WAIT : undefined)
     if (!body) return
     var pending = true
     each(body.children, function (child) {
@@ -245,7 +280,7 @@
       number += 1
       var question = li.querySelector('.zp-sq-text')
       var answer = li.querySelector('.zp-sq-answer-body') || li.querySelector('.zp-sq-answer')
-      push(question || li, 'Question ' + number + '. ' + (question ? textOf(question) : ''), answer ? RECALL_WAIT : 0)
+      push(question || li, 'Question ' + number + '. ' + (question ? textOf(question) : ''), answer ? RECALL_WAIT : undefined)
       if (answer) push(answer, 'Answer. ' + textOf(answer))
     })
   }
@@ -279,7 +314,7 @@
       var spoken = name
       if (depth > 1 && parent) spoken += ', under ' + parent
       if (note) spoken += ', ' + val(note)
-      push(node || li, spoken)
+      push(node || li, spoken, PAUSE.item)
       nested.forEach(function (child) { branch(child, depth + 1, name) })
     })
   }

@@ -1,6 +1,8 @@
 /* DRAW: pen, highlighter and eraser for the student's own notes.
-   The ink lives in a thin layer over the lesson (.zp-ink). While a tool is on, an invisible
-   surface (.zp-draw-surface) catches the pen or finger, and a small bar (.zp-draw-bar) holds the tools.
+   The ink lives in a thin layer over the lesson (.zp-ink). A part of the page that stays in view while the page
+   scrolls (the picture beside the questions on a station page) holds its own ink inside itself (.zp-ink-host),
+   so the ink moves with it. While a tool is on, an invisible surface (.zp-draw-surface) catches the pen or finger,
+   and a small bar (.zp-draw-bar) holds the tools.
    The Hand tool turns the surface off so the page scrolls normally. */
 
 .zp-ink {
@@ -12,7 +14,20 @@
   pointer-events: none;
 }
 
-.zp-ink path {
+/* the ink holder inside a sticky part: it fills that part and never takes part in its layout */
+.zp-ink-host {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.zp-ink path,
+.zp-ink-host path {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
@@ -132,8 +147,11 @@ html.zp-drawing .zp-here { display: none; }
 }
 
 @media print {
-  .zp-ink, .zp-draw-surface, .zp-draw-bar { display: none !important; }
+  .zp-ink, .zp-ink-host, .zp-draw-surface, .zp-draw-bar { display: none !important; }
 }
+
+html.zp-print-view .zp-ink,
+html.zp-print-view .zp-ink-host { display: none !important; }
 
 /* ---------- the small satisfying things ---------- */
 

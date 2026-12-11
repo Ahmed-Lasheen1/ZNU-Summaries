@@ -29,7 +29,7 @@
    - Opening the answer of that question removes that box only (it fades). Show answers removes all of them.
    - Tapping a box opens its answer. Pointing at a box or at its question lights up the other one.
    - A box without data-q (older pages) shows a "?" and fades when every answer of the station is shown.
-   On a wide screen the pictures stay in view on the left while the questions scroll on the right. */
+   On a wide screen the questions are on the left and the pictures stay in view on the right while the questions scroll. */
 
 .zp-ospe,
 .zp-ospe-ui {
@@ -1026,18 +1026,27 @@ html.zp-station-page .zp-sq > li.is-open .zp-sq-answer {
 .zp-ospe-topic.is-weak .zp-ospe-bar-track span { background: var(--zp-warn); }
 .zp-ospe-topic b { font-weight: 700; white-space: nowrap; }
 
-/* ---------- big screens: the pictures stay in view on the left, the questions scroll on the right ---------- */
+/* ---------- big screens: the questions are on the left, the pictures stay in view on the right ---------- */
 @media (min-width: 1000px) {
   .zp-station:not(.zp-station--nomedia) {
     display: grid;
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
     column-gap: 28px;
     align-items: start;
   }
 
-  .zp-station:not(.zp-station--nomedia) > .zp-station-title { grid-column: 1 / -1; }
+  .zp-station:not(.zp-station--nomedia) > .zp-station-title { grid-column: 1 / -1; grid-row: 1; }
 
+  /* questions on the left */
+  .zp-station:not(.zp-station--nomedia) > .zp-sq {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  /* picture stays in view on the right */
   .zp-station:not(.zp-station--nomedia) > .zp-station-media {
+    grid-column: 2;
+    grid-row: 2;
     position: sticky;
     top: 14px;
     flex-direction: column;

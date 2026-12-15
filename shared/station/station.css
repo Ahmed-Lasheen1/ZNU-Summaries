@@ -430,95 +430,20 @@ html[data-theme="dark"] .zp-rail-seg span { background: rgba(255, 255, 255, 0.14
   .zp-btn:not([disabled]):not(.zp-btn--main):hover { background: var(--zp-accent-soft); }
 }
 
-/* ---------- the bar fixed at the bottom: the same surface as the Listen player and the Draw tools ---------- */
-.zp-ospe-foot {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 930;
-  display: flex;
-  justify-content: center;
-  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-  pointer-events: none;
-  font-family: var(--zp-font);
+/* ---------- the station card in the shared dock (dock/dock.css) ----------
+   Top row: your marks, the station, Listen. Under it, one row of buttons around the middle: previous and next are
+   44px circles with only an arrow, and the main action (Show answers, Start mock, I'm done...) is a pill between them. */
+.zp-st-row { gap: 8px; }
+.zp-bar-l, .zp-bar-c, .zp-bar-r { display: contents; }
+
+.zp-st-row .zp-btn { min-height: 44px; }
+.zp-bar-nav { width: 44px; min-width: 44px; padding: 0; }
+.zp-bar-nav .zp-bar-label { display: none; }
+.zp-bar-wide { min-width: 132px; }
+
+@media (max-width: 380px) {
+  .zp-bar-wide { min-width: 0; padding: 0 14px; }
 }
-
-.zp-ospe-strip {
-  width: min(720px, calc(100% - 24px));
-  box-sizing: border-box;
-  padding: 8px 10px;
-  border: 1px solid var(--zp-border);
-  border-radius: 20px;
-  background: var(--zp-surface);
-  box-shadow: 0 14px 34px -14px rgba(16, 24, 40, 0.6);
-  color: var(--zp-text);
-  pointer-events: auto;
-  animation: zp-ospe-foot-in 300ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
-}
-
-@keyframes zp-ospe-foot-in {
-  from { opacity: 0; transform: translateY(14px); }
-  to   { opacity: 1; transform: none; }
-}
-
-.zp-ospe-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-
-.zp-bar-l { display: flex; justify-content: flex-start; }
-.zp-bar-r { display: flex; justify-content: flex-end; }
-.zp-bar-c { display: flex; align-items: center; justify-content: center; gap: 8px; }
-
-.zp-bar-nav { min-width: 116px; }
-.zp-bar-wide { min-width: 124px; }
-
-.zp-bar-count {
-  min-width: 34px;
-  font-weight: 700;
-  font-size: 12px;
-  text-align: center;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  color: var(--zp-muted);
-}
-
-.zp-ospe-hint { display: none; }
-
-@media (hover: hover) and (pointer: fine) and (min-width: 900px) {
-  .zp-ospe-hint {
-    display: block;
-    margin-top: 6px;
-    text-align: center;
-    font-weight: 600;
-    font-size: 11px;
-    color: var(--zp-muted);
-  }
-  .zp-ospe-hint:empty { display: none; }
-}
-
-@media (max-width: 460px) {
-  .zp-bar-nav { min-width: 46px; width: 46px; padding: 0; }
-  .zp-bar-nav .zp-bar-label { display: none; }
-  .zp-bar-wide { min-width: 96px; padding: 0 14px; }
-}
-
-/* the page keeps room for the bar, so the last question is never hidden behind it */
-html.zp-station-page body { padding-bottom: var(--zp-ospe-pad, 110px); }
-
-/* the bar steps up above the Listen player and the Draw tools while they are open */
-html.zp-listening .zp-ospe-foot { bottom: calc(166px + env(safe-area-inset-bottom, 0px)); }
-html.zp-drawing .zp-ospe-foot { bottom: calc(136px + env(safe-area-inset-bottom, 0px)); }
-html.zp-listening.zp-drawing .zp-ospe-foot { bottom: calc(300px + env(safe-area-inset-bottom, 0px)); }
-
-html.zp-station-page.zp-listening body { padding-bottom: calc(var(--zp-ospe-pad, 110px) + 170px); }
-html.zp-station-page.zp-drawing body { padding-bottom: calc(var(--zp-ospe-pad, 110px) + 140px); }
-html.zp-station-page.zp-listening.zp-drawing body { padding-bottom: calc(var(--zp-ospe-pad, 110px) + 300px); }
-
-html.zp-station-page .zp-toast { bottom: calc(var(--zp-ospe-pad, 110px) + 4px); }
 
 /* ---------- a station: one card ---------- */
 .zp-station {

@@ -3,7 +3,8 @@
    - a tab row, Study and Mock exam, with an animated thumb;
    - a centered header with the title, the station (tap it to pick one) and the timer;
    - a segmented rail with one segment per station (tap a segment to jump, a dot marks stations missed in the last mock);
-   and a bar fixed at the bottom of the screen with the page's own pill buttons: previous, show answers, next.
+   and a card in the shared dock at the bottom of the screen (dock/dock.js): your marks on the left, the station in the middle,
+   Listen on the right, and one row of buttons under them: previous, show answers, next (a mock shows its own buttons there).
    Two modes:
    - Study: one station at a time. Tap a question to show or hide its answer, or tap Show answers for
      the whole station. Under each answer the student taps "Got it" or "Missed it". The row turns green or red.
@@ -39,6 +40,7 @@
   var root = document.documentElement
   if (root.classList.contains('zp-print-view')) return
   if (window.top === window && window.location.hash === '#print') return
+  if (!window.zpDock || !window.zpDock.supported) return
 
   var KEY = 'zp-ospe:' + String(window.location.pathname || '')
   var PASS = 0.6
@@ -49,11 +51,12 @@
   var ICON = {
     left: svg('<polyline points="15 18 9 12 15 6"/>'),
     right: svg('<polyline points="9 18 15 12 9 6"/>'),
-    check: svg('<polyline points="20 6 9 17 4 12"/>')
+    check: svg('<polyline points="20 6 9 17 4 12"/>'),
+    listen: svg('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>')
   }
 
   var wrap, ui, tabsEl, head, railEl, barEl, selectEl
-  var foot, slotL, slotC, slotR, hintEl
+  var foot, slotL, slotC, slotR, markChip, midNum, midTitle, listenBtn
   var headEls = {}
   var segs = []
   var railState = { current: -1, done: null, flag: null }
@@ -124,12 +127,6 @@
     barEl.classList.remove('is-in')
     void barEl.offsetWidth
     if (html) barEl.classList.add('is-in')
-  }
-
-  /* the page keeps room for the bar, so the last question is never hidden behind it */
-  function syncPad() {
-    if (!foot) return
-    root.style.setProperty('--zp-ospe-pad', Math.ceil(foot.offsetHeight + 20) + 'px')
   }
 
   /* counts a number up (used for the score) */
@@ -276,16 +273,19 @@
       (o.iconL || '') + '<span class="zp-bar-label">' + label + '</span>' + (o.iconR || '') + '</button>'
   }
 
-  function countChip() {
-    return '<span class="zp-bar-count" title="Answers marked"></span>'
+  /* the middle of the top row: a badge with the number and a title. Leave the number out for none. */
+  function setMid(number, title) {
+    midNum.textContent = number === '' || number === undefined ? '' : String(number)
+    midTitle.textContent = title || ''
   }
 
-  function setFoot(left, center, right, hint) {
+  /* left, center and right are the three buttons of the row. count shows your marks on the left of the top row. */
+  function setFoot(left, center, right, count) {
     slotL.innerHTML = left || ''
     slotC.innerHTML = center || ''
     slotR.innerHTML = right || ''
-    hintEl.textContent = hint || ''
-    syncPad()
+    markChip.hidden = !count
+    if (count) refreshBar()
   }
 
   /* ---------- getting the stations ready ---------- */
@@ -409,7 +409,7 @@
     if (!li || li.hidden || !li._hasAnswer || li._st.classList.contains('is-locked')) return
     if (!li.classList.contains('is-open')) setQ(li, true)
     var rect = li.getBoundingClientRect()
-    var low = window.innerHeight - (foot ? foot.offsetHeight : 0) - 12
+    var low = window.innerHeight - window.zpDock.height() - 12
     if (rect.top < 8 || rect.bottom > low) {
       try { li.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }) } catch (error) { li.scrollIntoView() }
     }
@@ -471,11 +471,8 @@
     var score = scoreOf(shown)
     var reveal = foot.querySelector('[data-act="reveal"] .zp-bar-label')
     if (reveal) reveal.textContent = shown.classList.contains('is-revealed') ? 'Hide answers' : 'Show answers'
-    var count = foot.querySelector('.zp-bar-count')
-    if (count) {
-      count.textContent = score.marked + '/' + score.total
-      count.setAttribute('aria-label', score.marked + ' of ' + score.total + ' marked')
-    }
+    markChip.textContent = score.marked + '/' + score.total
+    markChip.setAttribute('aria-label', score.marked + ' of ' + score.total + ' answers marked')
     refreshRail()
   }
 
@@ -505,6 +502,8 @@
       else st._title.setAttribute('data-topic', st._topic)
     }
     syncStation(st)
+    /* if the Listen player is open, it starts again on the new station */
+    if (window.zpListen && window.zpListen.isOpen && window.zpListen.isOpen()) window.zpListen.reload()
   }
 
   /* ---------- study ---------- */
@@ -528,11 +527,12 @@
     )
     swapBar(saved.missed.length ? '<p class="zp-ospe-note"><i></i>Scored below 60 percent in your last mock.</p>' : '')
 
+    setMid(stations[idx]._n, stations[idx]._topic)
     setFoot(
       bbtn('prev', 'Previous', { cls: 'zp-bar-nav', iconL: ICON.left, aria: 'Previous station', title: 'Previous station (\u2190)', disabled: idx === 0 }),
-      bbtn('reveal', 'Show answers', { cls: 'zp-bar-wide zp-btn--main', title: 'Show or hide all the answers (Space)' }) + countChip(),
+      bbtn('reveal', 'Show answers', { cls: 'zp-bar-wide zp-btn--main', title: 'Show or hide all the answers (Space)' }),
       bbtn('next', 'Next', { cls: 'zp-bar-nav', iconR: ICON.right, aria: 'Next station', title: 'Next station (\u2192)', disabled: idx === stations.length - 1 }),
-      '\u2190 \u2192 navigate \u00B7 Space show answers \u00B7 1\u20139 one answer \u00B7 tap a number on the picture'
+      true
     )
     showStation(stations[idx], { dir: dir })
     refreshBar()
@@ -661,11 +661,12 @@
       '</div>' +
       '<p class="zp-ospe-note">Stations are drawn from all ' + topics.length + (topics.length === 1 ? ' topic' : ' topics') + ', in proportion to their size. Every question is one point.</p>'
     )
+    setMid('', 'Mock exam')
     setFoot(
       saved.missed.length ? bbtn('retry', 'Retry missed (' + saved.missed.length + ')', { cls: 'zp-bar-wide' }) : '',
       '',
       bbtn('start', 'Start mock', { cls: 'zp-bar-wide zp-btn--main' }),
-      ''
+      false
     )
   }
 
@@ -737,11 +738,12 @@
     setHead({ eyebrow: lessonName + ' \u00B7 mock', status: 'Station ' + (plan.k + 1) + ' / ' + plan.items.length, select: false, timer: timed })
     mockRail(plan.k)
     swapBar('<p class="zp-ospe-note">Answer from the picture, then tap I\u2019m done.</p>')
+    setMid(plan.k + 1, 'Mock station')
     setFoot(
       timed ? bbtn('pause', fresh ? 'Pause' : 'Resume', { cls: 'zp-bar-wide' }) : '',
       '',
       bbtn('done', 'I\u2019m done', { cls: 'zp-bar-wide zp-btn--main', iconR: ICON.check }),
-      ''
+      false
     )
     showStation(item.st, { reset: true, only: item.qs, name: 'Station ' + (plan.k + 1), dir: dir, locked: true, mock: true })
     if (!timed) {
@@ -800,11 +802,12 @@
     setHead({ eyebrow: lessonName + ' \u00B7 mock', status: 'Station ' + (plan.k + 1) + ' / ' + plan.items.length, select: false, timer: false })
     mockRail(plan.k)
     swapBar('<p class="zp-ospe-note">' + (plan.timeUp ? 'Time is up. ' : '') + 'Check each answer, then tap Got it or Missed it.</p>')
+    setMid(plan.k + 1, 'Mark your answers')
     setFoot(
       '',
-      countChip(),
+      '',
       bbtn('next-station', last ? 'See results' : 'Next station', { cls: 'zp-bar-wide zp-btn--main', iconR: last ? ICON.check : ICON.right }),
-      ''
+      true
     )
     showStation(item.st, { reset: false, only: item.qs, name: 'Station ' + (plan.k + 1), locked: false, mock: true })
     visibleQs(item.st).forEach(function (li) { setQ(li, true) })
@@ -877,13 +880,14 @@
         : '<p class="zp-ospe-note">No station below 60 percent. Well done.</p>') +
       '</div>'
     )
+    setMid('', 'Results')
     setFoot(
       bbtn('mode-study', 'Study', { cls: 'zp-bar-wide' }),
       s.missed.length ? bbtn('newmock', 'New mock', { cls: 'zp-bar-wide' }) : '',
       s.missed.length
         ? bbtn('retry-now', 'Retry missed', { cls: 'zp-bar-wide zp-btn--main' })
         : bbtn('newmock', 'New mock', { cls: 'zp-bar-wide zp-btn--main' }),
-      ''
+      false
     )
 
     /* the numbers count up and the bars fill in */
@@ -924,6 +928,7 @@
     else if (act === 'pause') togglePause()
     else if (act === 'done') markPhase(false)
     else if (act === 'next-station') nextStation()
+    else if (act === 'listen' && window.zpListen) window.zpListen.toggle()
   }
 
   /* tapping anywhere on a question row shows or hides its answer; the buttons inside the answer do their own thing */
@@ -1011,16 +1016,46 @@
     ui.appendChild(barEl)
     wrap.parentNode.insertBefore(ui, wrap)
 
-    /* the bar lives in the body, outside the lesson column, so text size never scales it */
-    foot = el('div', 'zp-ospe-foot',
-      '<div class="zp-ospe-strip" role="toolbar" aria-label="Station controls">' +
-        '<div class="zp-ospe-grid"><div class="zp-bar-l"></div><div class="zp-bar-c"></div><div class="zp-bar-r"></div></div>' +
-        '<div class="zp-ospe-hint"></div></div>')
-    document.body.appendChild(foot)
+    /* the card in the shared dock, outside the lesson column, so text size never scales it */
+    foot = el('div', 'zp-station-ui',
+      '<div class="zp-dock-top">' +
+        '<div class="zp-dock-l"><span class="zp-dchip zp-dchip--static zp-bar-count" title="Answers marked" hidden></span></div>' +
+        '<div class="zp-dock-mid"><span class="zp-dock-badge"></span><span class="zp-dock-title"></span></div>' +
+        '<div class="zp-dock-r"><button type="button" class="zp-dbtn zp-dbtn--soft" data-act="listen" aria-label="Listen to this station" title="Listen to this station">' + ICON.listen + '</button></div>' +
+      '</div>' +
+      '<div class="zp-dock-row zp-st-row" role="toolbar" aria-label="Station controls">' +
+        '<div class="zp-bar-l"></div><div class="zp-bar-c"></div><div class="zp-bar-r"></div></div>')
     slotL = foot.querySelector('.zp-bar-l')
     slotC = foot.querySelector('.zp-bar-c')
     slotR = foot.querySelector('.zp-bar-r')
-    hintEl = foot.querySelector('.zp-ospe-hint')
+    markChip = foot.querySelector('.zp-bar-count')
+    midNum = foot.querySelector('.zp-dock-badge')
+    midTitle = foot.querySelector('.zp-dock-title')
+    listenBtn = foot.querySelector('[data-act="listen"]')
+    listenBtn.hidden = !(window.zpListen && window.zpListen.supported)
+
+    window.zpDock.register({
+      name: 'station',
+      priority: 2,
+      label: 'Station controls',
+      active: function () { return true },
+      mount: function (host) { host.appendChild(foot) },
+      unmount: function () {}
+    })
+
+    /* what the Listen player needs to move between stations */
+    window.zpStation = {
+      active: true,
+      label: function () {
+        return mode === 'study' ? 'Station ' + (idx + 1) + ' of ' + stations.length : 'Station ' + (plan ? plan.k + 1 : '')
+      },
+      can: function (dir) {
+        return mode === 'study' && idx + dir >= 0 && idx + dir < stations.length
+      },
+      step: function (dir) {
+        if (mode === 'study') study(idx + dir, true, dir > 0 ? 'next' : 'prev')
+      }
+    }
 
     ui.addEventListener('click', onClick)
     foot.addEventListener('click', onClick)
@@ -1033,8 +1068,6 @@
     wrap.addEventListener('mouseover', function (event) { hot(event.target, true) })
     wrap.addEventListener('mouseout', function (event) { hot(event.target, false) })
     document.addEventListener('keydown', onKey)
-    window.addEventListener('load', syncPad)
-    if (window.ResizeObserver) new window.ResizeObserver(syncPad).observe(foot)
 
     /* leaving the page, or the browser tab, pauses a running mock */
     document.addEventListener('visibilitychange', function () {
@@ -1056,6 +1089,7 @@
     }
 
     study(0, false)
+    window.zpDock.refresh()
   }
 
   if (document.readyState === 'loading') {

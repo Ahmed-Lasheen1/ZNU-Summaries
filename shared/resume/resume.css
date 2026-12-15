@@ -3,7 +3,7 @@
 .zp-resume {
   position: fixed;
   left: 50%;
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--zp-dock-h, 0px) + 20px + env(safe-area-inset-bottom, 0px));
   z-index: 920;
   display: flex;
   align-items: center;
@@ -40,8 +40,6 @@
   outline: 2px solid var(--zp-accent);
   outline-offset: 2px;
 }
-
-html.zp-listening .zp-resume { bottom: calc(190px + env(safe-area-inset-bottom, 0px)); }
 
 @keyframes zp-resume-in {
   from { opacity: 0; transform: translate(-50%, 12px); }

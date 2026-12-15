@@ -19,6 +19,7 @@
 @import url("components/figure.css");
 @import url("qa/qa.css");
 @import url("tools/tools.css");
+@import url("dock/dock.css");
 @import url("draw/draw.css");
 @import url("listen/listen.css");
 @import url("station/station.css");

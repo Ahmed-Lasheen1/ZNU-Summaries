@@ -28,6 +28,8 @@ var FILES = [
   'core/header.css',
   'core/header.js',
   'core/celebrate.js',
+  'dock/dock.css',
+  'dock/dock.js',
   'components/icons.css',
   'components/hero.css',
   'components/boxes.css',
@@ -104,11 +106,11 @@ Promise.all(FILES.map(load)).then(function (texts) {
     byName['core/font.css'].length > 20000)
 
   var imports = (byName['znu-pulse.css'].match(/@import\s+url\(\s*["']?[^"')\s;]+["']?\s*\)\s*;/g) || []).length
-  show('znu-pulse.css lists ' + imports + ' style files (should be 26)', imports === 26)
+  show('znu-pulse.css lists ' + imports + ' style files (should be 27)', imports === 27)
 
   var match = byName['znu-pulse.js'].match(/ZNU_PULSE_FILES\s*=\s*\[([^\]]*)\]/)
   var scripts = match ? (match[1].match(/["'][^"']+["']/g) || []).length : 0
-  show('znu-pulse.js lists ' + scripts + ' script files (should be 20)', scripts === 20)
+  show('znu-pulse.js lists ' + scripts + ' script files (should be 21)', scripts === 21)
 
   var summary = document.getElementById('summary')
   summary.innerHTML = problems === 0

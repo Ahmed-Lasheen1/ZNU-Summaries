@@ -1,7 +1,12 @@
 /* LISTEN: the read-aloud player. The Listen button in the tools menu (tools/tools.js) opens it.
    It reads the lesson with the voice of the device, highlights what is being read, follows along
    on the screen, and lets the student skip, change speed and pick a voice.
-   It needs speech.js and reading.js (loaded before it). Without them, or without speech support in
+   The player lives in the shared dock at the bottom of the screen (dock/dock.js), as one symmetric card:
+   - top row: the speed (opens speed and voice), the section being read in the middle, and close;
+   - one row of five 44px buttons around a larger play button:
+     previous section, previous passage, play or pause, next passage, next section.
+     On a station page the two outer buttons go to the previous and next station instead.
+   It needs speech.js, reading.js and dock.js (loaded before it). Without them, or without speech support in
    the browser, nothing is added and the lesson works exactly as before.
    Other files talk to it through window.zpListen and the "zp-listen-state" event. */
 (function () {
@@ -11,7 +16,8 @@
 
   var speech = window.zpSpeech
   var reading = window.zpReading
-  var supported = !!(speech && reading && speech.supported)
+  var dock = window.zpDock
+  var supported = !!(speech && reading && speech.supported && dock && dock.supported)
 
   var RATE_KEY = 'zp-listen-rate'
   var VOICE_KEY = 'zp-listen-voice'
@@ -22,13 +28,14 @@
     isOpen: function () { return false },
     open: function () {},
     close: function () {},
-    toggle: function () {}
+    toggle: function () {},
+    reload: function () {}
   }
 
   if (!supported) return
 
-  var bar = null
   var parts = {}
+  var ui = null
   var player = null
   var data = null
   var opened = false
@@ -37,7 +44,7 @@
   var held = null
   var rate = 1
   var voicePool = []
-  var messageTimer = null
+  var lastVoices = null
   var justOpened = false
 
   /* ---------- small helpers ---------- */
@@ -54,8 +61,8 @@
   }
 
   var ICON = {
-    play: svg('<polygon points="6 3 20 12 6 21 6 3"/>', 'zp-listen-fill'),
-    pause: svg('<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>', 'zp-listen-fill'),
+    play: svg('<polygon points="6 3 20 12 6 21 6 3"/>', 'zp-fill'),
+    pause: svg('<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>', 'zp-fill'),
     replay: svg('<polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>'),
     left: svg('<polyline points="15 18 9 12 15 6"/>'),
     right: svg('<polyline points="9 18 15 12 9 6"/>'),
@@ -82,6 +89,15 @@
     } catch (error) { /* very old browser: the tools button just will not light up */ }
   }
 
+  /* a station page has stations instead of sections (station/station.js) */
+  function stations() {
+    return window.zpStation && window.zpStation.active ? window.zpStation : null
+  }
+
+  function message(text) {
+    dock.note(text, false, 6000)
+  }
+
   /* ---------- highlight and follow along ---------- */
   function clearMark() {
     if (!marked) return
@@ -105,7 +121,7 @@
   function ensureVisible(el, quiet) {
     var rect = el.getBoundingClientRect()
     var top = 70
-    var bottom = window.innerHeight - (bar ? bar.offsetHeight : 0) - 24
+    var bottom = window.innerHeight - dock.height() - 24
 
     if (quiet) {
       if (rect.bottom > 40 && rect.top < bottom) return
@@ -126,7 +142,7 @@
   }
 
   function setAway(flag) {
-    parts.where.classList.toggle('is-away', flag)
+    if (parts.where) parts.where.classList.toggle('is-away', flag)
   }
 
   /* the passage nearest the top of the screen, so listening starts where the student is reading */
@@ -138,22 +154,45 @@
     return 0
   }
 
-  /* ---------- the bar ---------- */
+  /* ---------- the card ---------- */
+  function skipLabels() {
+    var st = stations()
+    if (!parts['section-back']) return
+    var back = parts['section-back']
+    var next = parts['section-forward']
+    back.setAttribute('aria-label', st ? 'Previous station' : 'Previous section')
+    next.setAttribute('aria-label', st ? 'Next station' : 'Next section')
+    back.title = back.getAttribute('aria-label')
+    next.title = next.getAttribute('aria-label')
+    var noBack = !!(st && !st.can(-1))
+    var noNext = !!(st && !st.can(1))
+    back.setAttribute('aria-disabled', String(noBack))
+    next.setAttribute('aria-disabled', String(noNext))
+  }
+
   function show(index) {
-    if (!opened || !data) return
+    if (!opened || !data || !parts.where) return
     var item = data.items[index]
     if (!item) return
     var section = data.sections[item.sec]
+    var st = stations()
 
     mark(item.el)
 
-    parts.num.textContent = section && section.number ? pad(section.number) : ''
-    parts.title.textContent = section ? section.title : data.title
-    parts.where.setAttribute('aria-label', 'Show the part being read: ' + (section ? section.title : data.title))
-    parts.fill.style.width = ((index + 1) / data.items.length * 100) + '%'
-
+    var title = section ? section.title : data.title
+    var number = section && section.number ? pad(section.number) : ''
     var color = section ? window.getComputedStyle(section.el).getPropertyValue('--sec').trim() : ''
-    bar.style.setProperty('--sec', color || 'var(--zp-accent)')
+    if (st) {
+      title = st.label()
+      number = ''
+      color = ''
+    }
+
+    parts.num.textContent = number
+    parts.title.textContent = title
+    parts.where.setAttribute('aria-label', 'Show the part being read: ' + title)
+    dock.line((index + 1) / data.items.length * 100, color)
+    skipLabels()
 
     var quiet = justOpened
     justOpened = false
@@ -161,27 +200,25 @@
   }
 
   function updatePlay(state) {
+    if (!parts.play) return
     var label = state === 'playing' ? 'Pause' : (state === 'idle' ? 'Play again' : 'Play')
     parts.play.innerHTML = state === 'playing' ? ICON.pause : (state === 'idle' ? ICON.replay : ICON.play)
     parts.play.setAttribute('aria-label', label)
-    bar.classList.toggle('is-playing', state === 'playing')
-  }
-
-  function message(text) {
-    clearTimeout(messageTimer)
-    parts.msg.textContent = text
-    bar.classList.toggle('has-msg', !!text)
-    if (text) {
-      messageTimer = setTimeout(function () {
-        parts.msg.textContent = ''
-        bar.classList.remove('has-msg')
-      }, 6000)
-    }
   }
 
   function hidePanel() {
+    if (!parts.panel) return
     parts.panel.hidden = true
-    parts.voice.setAttribute('aria-expanded', 'false')
+    parts.speed.setAttribute('aria-expanded', 'false')
+  }
+
+  function paintRate() {
+    if (!parts.speed) return
+    parts.speed.textContent = formatRate(rate)
+    ;[].forEach.call(parts.panel.querySelectorAll('[data-rate]'), function (button) {
+      var on = parseFloat(button.getAttribute('data-rate')) === rate
+      button.setAttribute('aria-pressed', String(on))
+    })
   }
 
   /* ---------- voices ---------- */
@@ -190,9 +227,19 @@
   }
 
   function fillVoices(list) {
-    var pool = speech.recommended(list)
+    if (list) lastVoices = list
+    if (!lastVoices) return
+    var pool = speech.recommended(lastVoices)
     voicePool = pool
 
+    var saved = read(VOICE_KEY)
+    var pick = pool[0]
+    pool.forEach(function (voice) {
+      if (voiceKey(voice) === saved) pick = voice
+    })
+    if (pick) player.setVoice(pick)
+
+    if (!parts.select) return
     parts.select.innerHTML = ''
     pool.forEach(function (voice) {
       var option = document.createElement('option')
@@ -200,17 +247,8 @@
       option.textContent = voice.name + (voice.lang ? ' (' + voice.lang + ')' : '')
       parts.select.appendChild(option)
     })
-
-    parts.voice.hidden = !pool.length
-    if (!pool.length) return
-
-    var saved = read(VOICE_KEY)
-    var pick = pool[0]
-    pool.forEach(function (voice) {
-      if (voiceKey(voice) === saved) pick = voice
-    })
-    parts.select.value = voiceKey(pick)
-    player.setVoice(pick)
+    parts.voiceBox.hidden = !pool.length
+    if (pick) parts.select.value = voiceKey(pick)
   }
 
   function onVoiceChange() {
@@ -245,6 +283,11 @@
   }
 
   function sectionBack() {
+    var st = stations()
+    if (st) {
+      if (st.can(-1)) st.step(-1)
+      return
+    }
     var position = player.position()
     var current = sectionOf(position)
     var start = current >= 0 ? data.sections[current].item : 0
@@ -253,37 +296,45 @@
   }
 
   function sectionForward() {
+    var st = stations()
+    if (st) {
+      if (st.can(1)) st.step(1)
+      return
+    }
     var next = sectionOf(player.position()) + 1
     if (next < data.sections.length) go(data.sections[next].item)
     else go(data.items.length - 1)
   }
 
-  function changeSpeed() {
-    var next = RATES[(RATES.indexOf(rate) + 1) % RATES.length]
-    rate = next
+  function setRate(value) {
+    rate = value
     write(RATE_KEY, String(rate))
-    parts.speed.textContent = formatRate(rate)
-    parts.speed.setAttribute('aria-label', 'Speed ' + rate + ' times. Change speed')
+    paintRate()
     player.setRate(rate)
   }
 
-  function toggleVoicePanel() {
+  function togglePanel() {
     var open = parts.panel.hidden
     parts.panel.hidden = !open
-    parts.voice.setAttribute('aria-expanded', String(open))
+    parts.speed.setAttribute('aria-expanded', String(open))
+    if (open) parts.panel.querySelector('[aria-pressed="true"]').focus()
   }
 
   function onClick(event) {
-    var button = event.target.closest ? event.target.closest('[data-act]') : null
-    if (!button || !data) return
-    var act = button.getAttribute('data-act')
+    var target = event.target.closest ? event.target.closest('[data-act], [data-rate]') : null
+    if (!target || !data) return
+    if (target.hasAttribute('data-rate')) {
+      setRate(parseFloat(target.getAttribute('data-rate')))
+      return
+    }
+    if (target.getAttribute('aria-disabled') === 'true') return
+    var act = target.getAttribute('data-act')
     if (act === 'play') playPressed()
     else if (act === 'back') go(player.position() - 1)
     else if (act === 'forward') go(player.position() + 1)
     else if (act === 'section-back') sectionBack()
     else if (act === 'section-forward') sectionForward()
-    else if (act === 'speed') changeSpeed()
-    else if (act === 'voice') toggleVoicePanel()
+    else if (act === 'speed') togglePanel()
     else if (act === 'close') close()
     else if (act === 'where') {
       follow = true
@@ -295,7 +346,8 @@
 
   /* when the student scrolls by hand, the page stops following until they ask it to come back */
   function onUserScroll(event) {
-    if (!opened || (bar && bar.contains(event.target))) return
+    if (!opened) return
+    if (event.target && event.target.closest && event.target.closest('.zp-dock')) return
     follow = false
     setAway(true)
   }
@@ -307,57 +359,12 @@
     if (/^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown)$/.test(event.key)) onUserScroll(event)
   }
 
-  /* ---------- building the player ---------- */
-  function ensureUi() {
-    if (bar) return
+  /* ---------- the player (made once) ---------- */
+  function ensurePlayer() {
+    if (player) return
 
     var savedRate = parseFloat(read(RATE_KEY))
     rate = RATES.indexOf(savedRate) > -1 ? savedRate : 1
-
-    bar = document.createElement('div')
-    bar.className = 'zp-listen'
-    bar.setAttribute('role', 'region')
-    bar.setAttribute('aria-label', 'Listen to this lesson')
-    bar.hidden = true
-    bar.innerHTML =
-      '<div class="zp-listen-panel" hidden>' +
-        '<label class="zp-listen-label" for="zp-listen-voice">Voice</label>' +
-        '<select class="zp-listen-select" id="zp-listen-voice"></select>' +
-        '<div class="zp-listen-hint">Voices come from your device. Pick the one that sounds best to you.</div>' +
-      '</div>' +
-      '<div class="zp-listen-top">' +
-        '<button type="button" class="zp-listen-where" data-act="where" aria-label="Show the part being read">' +
-          '<span class="zp-listen-num"></span><span class="zp-listen-title"></span>' +
-        '</button>' +
-        '<button type="button" class="zp-listen-chip" data-act="speed"></button>' +
-        '<button type="button" class="zp-listen-chip" data-act="voice" aria-expanded="false">Voice</button>' +
-        '<button type="button" class="zp-listen-icon" data-act="close" aria-label="Close the player">' + ICON.close + '</button>' +
-      '</div>' +
-      '<div class="zp-listen-track" aria-hidden="true"><span></span></div>' +
-      '<div class="zp-listen-controls">' +
-        '<button type="button" class="zp-listen-btn" data-act="section-back" aria-label="Previous section">' + ICON.skipBack + '</button>' +
-        '<button type="button" class="zp-listen-btn" data-act="back" aria-label="Previous passage">' + ICON.left + '</button>' +
-        '<button type="button" class="zp-listen-btn zp-listen-play" data-act="play" aria-label="Pause">' + ICON.pause + '</button>' +
-        '<button type="button" class="zp-listen-btn" data-act="forward" aria-label="Next passage">' + ICON.right + '</button>' +
-        '<button type="button" class="zp-listen-btn" data-act="section-forward" aria-label="Next section">' + ICON.skipForward + '</button>' +
-      '</div>' +
-      '<div class="zp-listen-msg" role="status"></div>'
-    document.body.appendChild(bar)
-
-    parts = {
-      panel: bar.querySelector('.zp-listen-panel'),
-      select: bar.querySelector('.zp-listen-select'),
-      where: bar.querySelector('.zp-listen-where'),
-      num: bar.querySelector('.zp-listen-num'),
-      title: bar.querySelector('.zp-listen-title'),
-      speed: bar.querySelector('[data-act="speed"]'),
-      voice: bar.querySelector('[data-act="voice"]'),
-      fill: bar.querySelector('.zp-listen-track span'),
-      play: bar.querySelector('[data-act="play"]'),
-      msg: bar.querySelector('.zp-listen-msg')
-    }
-    parts.speed.textContent = formatRate(rate)
-    parts.speed.setAttribute('aria-label', 'Speed ' + rate + ' times. Change speed')
 
     player = speech.createPlayer()
     player.setRate(rate)
@@ -365,8 +372,8 @@
     player.on('item', show)
     player.on('state', updatePlay)
     player.on('end', function () {
-      if (!opened) return
-      parts.fill.style.width = '100%'
+      if (!opened || !parts.title) return
+      dock.line(100)
       parts.num.textContent = ''
       parts.title.textContent = 'End of the lesson'
       clearMark()
@@ -379,18 +386,16 @@
       }
     })
 
-    bar.addEventListener('click', onClick)
-    parts.select.addEventListener('change', onVoiceChange)
-    bar.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && !parts.panel.hidden) {
-        hidePanel()
-        parts.voice.focus()
-      }
-    })
-
     window.addEventListener('wheel', onUserScroll, { passive: true })
     window.addEventListener('touchmove', onUserScroll, { passive: true })
     window.addEventListener('keydown', onKeyScroll)
+
+    /* a tap outside the speed and voice panel closes it */
+    document.addEventListener('click', function (event) {
+      if (!opened || !parts.panel || parts.panel.hidden) return
+      if (event.target.closest && event.target.closest('.zp-listen-pop, [data-act="speed"]')) return
+      hidePanel()
+    })
 
     /* speech stops when the page is left, and the highlight never reaches the printed page */
     window.addEventListener('pagehide', function () { player.stop() })
@@ -408,23 +413,104 @@
     speech.onVoices(fillVoices)
   }
 
-  /* ---------- opening and closing ---------- */
+  /* ---------- the card in the dock ---------- */
+  function mount(host) {
+    ui = document.createElement('div')
+    ui.className = 'zp-listen-ui'
+
+    var rates = RATES.map(function (value) {
+      return '<button type="button" class="zp-seg-btn" data-rate="' + value + '" aria-pressed="false">' + formatRate(value) + '</button>'
+    }).join('')
+
+    ui.innerHTML =
+      '<div class="zp-dock-top">' +
+        '<div class="zp-dock-l"><button type="button" class="zp-dchip" data-act="speed" aria-haspopup="dialog" aria-expanded="false" aria-label="Speed and voice"></button></div>' +
+        '<button type="button" class="zp-dock-mid" data-act="where" aria-label="Show the part being read">' +
+          '<span class="zp-dock-badge"></span><span class="zp-dock-title"></span></button>' +
+        '<div class="zp-dock-r"><button type="button" class="zp-dbtn zp-dbtn--soft" data-act="close" aria-label="Close the player" title="Close the player">' + ICON.close + '</button></div>' +
+      '</div>' +
+      '<div class="zp-dock-row" role="toolbar" aria-label="Listening controls">' +
+        '<button type="button" class="zp-dbtn zp-dbtn--soft" data-act="section-back" aria-label="Previous section">' + ICON.skipBack + '</button>' +
+        '<button type="button" class="zp-dbtn" data-act="back" aria-label="Previous passage" title="Previous passage">' + ICON.left + '</button>' +
+        '<button type="button" class="zp-dbtn zp-dbtn--main" data-act="play" aria-label="Pause">' + ICON.pause + '</button>' +
+        '<button type="button" class="zp-dbtn" data-act="forward" aria-label="Next passage" title="Next passage">' + ICON.right + '</button>' +
+        '<button type="button" class="zp-dbtn zp-dbtn--soft" data-act="section-forward" aria-label="Next section">' + ICON.skipForward + '</button>' +
+      '</div>' +
+      '<div class="zp-pop zp-listen-pop" role="dialog" aria-label="Speed and voice" hidden>' +
+        '<span class="zp-pop-label">Speed</span>' +
+        '<div class="zp-seg" role="group" aria-label="Speed">' + rates + '</div>' +
+        '<div class="zp-listen-voice" hidden>' +
+          '<label class="zp-pop-label" for="zp-listen-voice">Voice</label>' +
+          '<select class="zp-listen-select" id="zp-listen-voice"></select>' +
+          '<div class="zp-listen-hint">Voices come from your device. Pick the one that sounds best to you.</div>' +
+        '</div>' +
+      '</div>'
+    host.appendChild(ui)
+
+    parts = {
+      panel: ui.querySelector('.zp-listen-pop'),
+      select: ui.querySelector('.zp-listen-select'),
+      voiceBox: ui.querySelector('.zp-listen-voice'),
+      where: ui.querySelector('[data-act="where"]'),
+      num: ui.querySelector('.zp-dock-badge'),
+      title: ui.querySelector('.zp-dock-title'),
+      speed: ui.querySelector('[data-act="speed"]'),
+      play: ui.querySelector('[data-act="play"]'),
+      'section-back': ui.querySelector('[data-act="section-back"]'),
+      'section-forward': ui.querySelector('[data-act="section-forward"]')
+    }
+
+    ui.addEventListener('click', onClick)
+    parts.select.addEventListener('change', onVoiceChange)
+    ui.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && !parts.panel.hidden) {
+        hidePanel()
+        parts.speed.focus()
+      }
+    })
+
+    paintRate()
+    fillVoices()
+    updatePlay(player.state())
+    skipLabels()
+    if (data) show(player.position())
+  }
+
+  function unmount() {
+    parts = {}
+    ui = null
+  }
+
+  dock.register({
+    name: 'listen',
+    priority: 3,
+    label: 'Listen to this lesson',
+    active: function () { return opened },
+    mount: mount,
+    unmount: unmount
+  })
+
+  /* ---------- opening, closing and starting again ---------- */
+  function load() {
+    player.load(data.items.map(function (item) {
+      return { text: item.text, wait: item.wait }
+    }))
+  }
+
   function open() {
     if (opened) return
-    ensureUi()
+    ensurePlayer()
     data = reading.build()
     if (!data.items.length) return
 
     var start = startIndex()
-    player.load(data.items.map(function (item) {
-      return { text: item.text, wait: item.wait }
-    }))
+    load()
 
     opened = true
     follow = true
+    dock.refresh()
     setAway(false)
     message('')
-    bar.hidden = false
     root.classList.add('zp-listening')
     announce(true)
 
@@ -440,14 +526,31 @@
     clearMark()
     hidePanel()
     message('')
-    bar.hidden = true
     root.classList.remove('zp-listening')
+    dock.refresh()
+    dock.line(0)
     announce(false)
+  }
+
+  /* the page changed under the player (another station was opened): read it from the start */
+  function reload() {
+    if (!opened) return
+    data = reading.build()
+    if (!data.items.length) {
+      close()
+      return
+    }
+    load()
+    follow = true
+    setAway(false)
+    justOpened = true
+    player.play(0)
   }
 
   window.zpListen.isOpen = function () { return opened }
   window.zpListen.open = open
   window.zpListen.close = close
+  window.zpListen.reload = reload
   window.zpListen.toggle = function () {
     if (opened) close()
     else open()

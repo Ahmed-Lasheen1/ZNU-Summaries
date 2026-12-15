@@ -29,6 +29,13 @@
    5. Ink on a part that is hidden (a closed answer, a station that is not shown, a card filtered out) is hidden with it
       and comes back when the part is shown again.
 
+   STYLUS AND FINGER (tablets with a pen such as Apple Pencil or S Pen):
+   - Until a pen has been used on this device, a finger (or mouse) draws.
+   - From the first pen touch on, the pen draws and a finger scrolls and pinch-zooms. The device remembers this.
+   - A quick finger tap still works on the lesson underneath (open an answer or a quick check, turn a card), and a swipe scrolls.
+     Taps are ignored while the pen is down, just after it lifts (a resting palm), during a pinch and while the page is moving.
+   - The "Draw with finger" button (shown only on pen devices) lets a finger draw again, for example when the pen is flat.
+
    Notes are saved on this device only (localStorage) and never appear in the PDF.
    Storage is wrapped so the tool keeps working where storage is blocked (notes then last for this visit).
    Notes saved by older versions (stored as shares of the height) still load and still show in the right place.
@@ -51,6 +58,10 @@
   var HOLD_MS = 520
   var HOLD_SLOP = 4
   var MORPH_MS = 170
+  var TAP_SLOP = 10        /* a finger that moves further than this is scrolling, not tapping */
+  var TAP_MS = 500         /* a longer press is not a tap */
+  var PEN_REST_MS = 400    /* no taps just after the pen lifts: the hand is often still settling */
+  var SCROLL_REST_MS = 150 /* a touch that only stops a moving page is not a tap */
   var SETTLE_MS = 650      /* how long the ink is placed again, every frame, after something starts to move the layout */
 
   /* a part that has its own pieces: written-question cards and quick checks. Their pieces are separate anchors. */
@@ -72,15 +83,20 @@
     undo: svg('<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-15-6.7L3 13"/>'),
     redo: svg('<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 15-6.7L21 13"/>'),
     clear: svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>'),
-    done: svg('<polyline points="20 6 9 17 4 12"/>')
+    done: svg('<polyline points="20 6 9 17 4 12"/>'),
+    finger: svg('<path d="M9.5 3v8.5a2.5 2.5 0 0 0 5 0V3"/><path d="M11 11h2"/><path d="M3 19.5c2-2.6 4-2.6 6 0s4 2.6 6 0 4-2.6 6 0"/>')
   }
 
-  var prefs = { pz: 1, hz: 1, ps: false, hs: true, pc: 'ink', hc: 'y', tip: false }
+  var prefs = { pz: 1, hz: 1, ps: false, hs: true, pc: 'ink', hc: 'y', tip: false, pen: false, finger: false }
   var strokes = []
   var undoStack = []
   var redoStack = []
   var tool = 'pen'
-  var penSeen = false
+  var penDown = false      /* true while the pen touches the drawing surface */
+  var strokeType = ''      /* what is drawing the current stroke: pen, touch or mouse */
+  var penLiftedAt = 0
+  var scrolledAt = 0
+  var tap = null           /* a finger touch that may still turn out to be a tap */
   var opened = false
   var layer = null
   var gMain = null
@@ -811,13 +827,20 @@
   }
 
   function onDown(event) {
-    if (event.pointerType === 'pen') penSeen = true
-    else if (event.pointerType === 'touch' && penSeen) return
+    if (event.pointerType === 'pen') {
+      penDown = true
+      notePen()
+      /* a palm or finger that landed first gives way to the pen */
+      if (pointer !== null && strokeType === 'touch') abortStroke()
+    } else if (event.pointerType === 'touch' && (penDown || fingerScrolls())) {
+      return
+    }
     if (event.pointerType === 'mouse' && event.button !== 0) return
     if (pointer !== null) return
     event.preventDefault()
     try { surface.setPointerCapture(event.pointerId) } catch (error) { /* ignore */ }
     pointer = event.pointerId
+    strokeType = event.pointerType
     if (event.pointerType === 'touch') hideRing()
 
     if (tool === 'erase') {
@@ -848,6 +871,7 @@
       rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
       sx: window.pageXOffset || 0,
       sy: window.pageYOffset || 0,
+      sticky: !!measure(anchor, stamp).sticky,
       pts: [[event.clientX, event.clientY]],
       start: [event.clientX, event.clientY],
       holdAt: [event.clientX, event.clientY],
@@ -870,8 +894,11 @@
       return
     }
     if (!cur) return
+    /* if the page moves during the stroke, the ink stays on the words (a sticky picture does not move) */
+    var movedX = cur.sticky ? 0 : (window.pageXOffset || 0) - cur.sx
+    var movedY = cur.sticky ? 0 : (window.pageYOffset || 0) - cur.sy
     events.forEach(function (e) {
-      var point = [e.clientX, e.clientY]
+      var point = [e.clientX + movedX, e.clientY + movedY]
       if (cur.snapped) {
         /* a snapped line can still be pulled to a new length and angle */
         if (cur.snapped.kind === 'line' && !cur.morphing && dist(point, cur.holdAt) > HOLD_SLOP) {
@@ -958,6 +985,111 @@
     }
     erasing = null
     render()
+  }
+
+  /* ---------- pen draws, finger scrolls ---------- */
+  function fingerScrolls() {
+    return !!(prefs.pen && !prefs.finger)
+  }
+
+  /* 'manipulation' lets the browser scroll and pinch-zoom; an empty value keeps the stylesheet's 'none' */
+  function paintInput() {
+    if (!surface) return
+    surface.style.touchAction = fingerScrolls() ? 'manipulation' : ''
+    parts.finger.hidden = !prefs.pen
+    parts.finger.classList.toggle('is-on', !!prefs.finger)
+    parts.finger.setAttribute('aria-pressed', String(!!prefs.finger))
+    /* one more button: widen the bar so the tools stay on one row on a tablet */
+    bar.style.width = prefs.pen ? 'min(490px, calc(100% - 24px))' : ''
+  }
+
+  function notePen() {
+    if (prefs.pen) return
+    prefs.pen = true
+    savePrefs()
+    paintInput()
+    message('Pen found: the pen draws and your finger scrolls.', true)
+  }
+
+  function toggleFinger() {
+    prefs.finger = !prefs.finger
+    savePrefs()
+    paintInput()
+    message(prefs.finger ? 'Your finger draws too.' : 'The pen draws and your finger scrolls.', true)
+  }
+
+  /* The pen must never scroll the page. Safari marks a pen touch as 'stylus'; other browsers send the pen's
+     pointer event first, which sets penDown. While the pen is down this also stops a resting palm. */
+  function holdPage(event) {
+    var stylus = penDown
+    var list = event.changedTouches
+    for (var i = 0; !stylus && i < list.length; i++) stylus = list[i].touchType === 'stylus'
+    if (stylus && event.cancelable) event.preventDefault()
+  }
+
+  function penLifted(event) {
+    if (event.pointerType !== 'pen') return
+    penDown = false
+    penLiftedAt = Date.now()
+  }
+
+  /* ---------- a finger tap reaches the lesson under the drawing surface ---------- */
+  function tapStart(event) {
+    if (event.pointerType === 'pen') tap = null
+    if (event.pointerType !== 'touch' || !fingerScrolls()) return
+    var now = Date.now()
+    /* a second finger means a pinch, not a tap */
+    if (!event.isPrimary) {
+      tap = null
+      return
+    }
+    if (penDown || now - penLiftedAt < PEN_REST_MS || now - scrolledAt < SCROLL_REST_MS) {
+      tap = null
+      return
+    }
+    tap = { id: event.pointerId, x: event.clientX, y: event.clientY, at: now }
+  }
+
+  function tapMove(event) {
+    if (!tap || event.pointerId !== tap.id) return
+    if (Math.abs(event.clientX - tap.x) > TAP_SLOP || Math.abs(event.clientY - tap.y) > TAP_SLOP) tap = null
+  }
+
+  /* the browser cancels the pointer when it starts to scroll or zoom */
+  function tapCancel(event) {
+    if (tap && event.pointerId === tap.id) tap = null
+  }
+
+  function tapEnd(event) {
+    if (!tap || event.pointerId !== tap.id) return
+    var start = tap
+    tap = null
+    if (penDown || Date.now() - start.at > TAP_MS) return
+    surface.style.pointerEvents = 'none'
+    var el = document.elementFromPoint(start.x, start.y)
+    surface.style.pointerEvents = ''
+    /* an icon inside a button has no click() of its own */
+    while (el && !el.click) el = el.parentNode
+    if (!el) return
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') el.focus()
+    if (el.tagName === 'SELECT') {
+      try { el.showPicker() } catch (error) { el.focus() }
+      return
+    }
+    el.click()
+  }
+
+  /* drops the stroke in progress without saving it */
+  function abortStroke() {
+    if (cur) clearTimeout(cur.timer)
+    cur = null
+    dropLive()
+    if (erasing && erasing.length) {
+      undoStack.push({ k: 'del', list: erasing })
+      save()
+    }
+    erasing = null
+    pointer = null
   }
 
   /* ---------- the ring that shows the tip ---------- */
@@ -1151,6 +1283,7 @@
         button('hi', 'Highlighter (tap again for size)', ICON.hi) +
         button('erase', 'Eraser', ICON.erase) +
         button('hand', 'Hand: scroll the page', ICON.hand) +
+        button('finger', 'Draw with finger', ICON.finger) +
         '<span class="zp-draw-sep"></span>' +
         button('straight', 'Straight lines', ICON.ruler) +
         button('undo', 'Undo', ICON.undo) +
@@ -1167,6 +1300,7 @@
       hi: bar.querySelector('[data-act="hi"]'),
       erase: bar.querySelector('[data-act="erase"]'),
       hand: bar.querySelector('[data-act="hand"]'),
+      finger: bar.querySelector('[data-act="finger"]'),
       straight: bar.querySelector('[data-act="straight"]'),
       undo: bar.querySelector('[data-act="undo"]'),
       redo: bar.querySelector('[data-act="redo"]'),
@@ -1192,6 +1326,7 @@
         if (tool === act) cycleSize()
         else setTool(act)
       } else if (act === 'erase' || act === 'hand') setTool(act)
+      else if (act === 'finger') toggleFinger()
       else if (act === 'straight') toggleStraight()
       else if (act === 'undo') undo()
       else if (act === 'redo') redo()
@@ -1200,12 +1335,22 @@
     })
 
     surface.addEventListener('pointerdown', onDown)
+    surface.addEventListener('pointerdown', tapStart)
+    surface.addEventListener('pointermove', tapMove)
+    surface.addEventListener('pointerup', tapEnd)
+    surface.addEventListener('pointercancel', tapCancel)
+    window.addEventListener('scroll', function () { scrolledAt = Date.now() }, { passive: true, capture: true })
     surface.addEventListener('pointermove', function (event) {
+      if (event.pointerType === 'pen') notePen()
       onHover(event)
       onMove(event)
     })
     surface.addEventListener('pointerup', onUp)
     surface.addEventListener('pointercancel', onCancel)
+    surface.addEventListener('pointerup', penLifted)
+    surface.addEventListener('pointercancel', penLifted)
+    surface.addEventListener('touchstart', holdPage, { passive: false })
+    surface.addEventListener('touchmove', holdPage, { passive: false })
     surface.addEventListener('pointerleave', hideRing)
     surface.addEventListener('contextmenu', function (event) { event.preventDefault() })
 
@@ -1227,6 +1372,7 @@
     })
 
     setTool('pen')
+    paintInput()
   }
 
   function announce() {
@@ -1256,6 +1402,8 @@
     if (!opened) return
     opened = false
     pointer = null
+    penDown = false
+    tap = null
     if (cur) clearTimeout(cur.timer)
     cur = null
     dropLive()

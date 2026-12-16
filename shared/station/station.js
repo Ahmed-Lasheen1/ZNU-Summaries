@@ -3,8 +3,7 @@
    - a tab row, Study and Mock exam, with an animated thumb;
    - a centered header with the title, the station (tap it to pick one) and the timer;
    - a segmented rail with one segment per station (tap a segment to jump, a dot marks stations missed in the last mock);
-   and a card in the shared dock at the bottom of the screen (dock/dock.js): your marks on the left, the station in the middle,
-   Listen on the right, and one row of buttons under them: previous, show answers, next (a mock shows its own buttons there).
+   and a card in the shared dock at the bottom of the screen (dock/dock.js): your marks on the left, the station in the middle, and one row of buttons under them: previous, show answers, next (a mock shows its own buttons there).
    Two modes:
    - Study: one station at a time. Tap a question to show or hide its answer, or tap Show answers for
      the whole station. Under each answer the student taps "Got it" or "Missed it". The row turns green or red.
@@ -51,12 +50,11 @@
   var ICON = {
     left: svg('<polyline points="15 18 9 12 15 6"/>'),
     right: svg('<polyline points="9 18 15 12 9 6"/>'),
-    check: svg('<polyline points="20 6 9 17 4 12"/>'),
-    listen: svg('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>')
+    check: svg('<polyline points="20 6 9 17 4 12"/>')
   }
 
   var wrap, ui, tabsEl, head, railEl, barEl, selectEl
-  var foot, slotL, slotC, slotR, markChip, midNum, midTitle, listenBtn
+  var foot, slotL, slotC, slotR, markChip, midNum, midTitle
   var headEls = {}
   var segs = []
   var railState = { current: -1, done: null, flag: null }
@@ -928,7 +926,6 @@
     else if (act === 'pause') togglePause()
     else if (act === 'done') markPhase(false)
     else if (act === 'next-station') nextStation()
-    else if (act === 'listen' && window.zpListen) window.zpListen.toggle()
   }
 
   /* tapping anywhere on a question row shows or hides its answer; the buttons inside the answer do their own thing */
@@ -1021,7 +1018,7 @@
       '<div class="zp-dock-top">' +
         '<div class="zp-dock-l"><span class="zp-dchip zp-dchip--static zp-bar-count" title="Answers marked" hidden></span></div>' +
         '<div class="zp-dock-mid"><span class="zp-dock-badge"></span><span class="zp-dock-title"></span></div>' +
-        '<div class="zp-dock-r"><button type="button" class="zp-dbtn zp-dbtn--soft" data-act="listen" aria-label="Listen to this station" title="Listen to this station">' + ICON.listen + '</button></div>' +
+        '<div class="zp-dock-r"></div>' +
       '</div>' +
       '<div class="zp-dock-row zp-st-row" role="toolbar" aria-label="Station controls">' +
         '<div class="zp-bar-l"></div><div class="zp-bar-c"></div><div class="zp-bar-r"></div></div>')
@@ -1031,8 +1028,6 @@
     markChip = foot.querySelector('.zp-bar-count')
     midNum = foot.querySelector('.zp-dock-badge')
     midTitle = foot.querySelector('.zp-dock-title')
-    listenBtn = foot.querySelector('[data-act="listen"]')
-    listenBtn.hidden = !(window.zpListen && window.zpListen.supported)
 
     window.zpDock.register({
       name: 'station',

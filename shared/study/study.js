@@ -1,8 +1,7 @@
 /* STUDY: adds a "Mark this section as done" button to every section, and a "you are here" card in the
    shared dock at the bottom of the screen (dock/dock.js). The card is symmetric: how far you are
    ("3 of 8") on the left, the section's number and title in the middle, and a check button on the right that
-   marks the section you are in as done. A thin line along its top edge shows how far through the lesson you are.
-   Only used when a lesson has 3 or more sections. Ticks are remembered where the
+   marks the section you are in as done.    Only used when a lesson has 3 or more sections. Ticks are remembered where the
    browser allows it (not in offline copies). Finishing every section celebrates.
    While the Listen player is open, it takes over the dock, and this card returns when it closes. */
 (function () {
@@ -86,7 +85,7 @@
       parts.title.textContent = titles[current]
       parts.done.setAttribute('aria-pressed', String(sections[current].classList.contains('is-done')))
       var color = window.getComputedStyle(sections[current]).getPropertyValue('--sec').trim()
-      dock.line((current + 1) / sections.length * 100, color)
+      dock.tint(color)
     }
 
     function mount(host) {

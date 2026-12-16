@@ -1,18 +1,18 @@
 /* DOCK: the one bar at the bottom of the screen. Everything that used to float there on its own
-   (the Listen player, the "you are here" section pill, the station buttons and the drawing tools)
-   now lives in this single, centred stack, so the bars can never pile up and cover the lesson.
+   (the Listen player, the "you are here" section card, the station buttons and the drawing tools)
+   now lives in this single bar, so the bars can never pile up and cover the lesson.
 
-   The stack, from top to bottom:
-   - main card: ONE of these at a time, chosen by priority (the highest that is active wins):
+   It is ONE card with up to two parts, separated by a thin line:
+   - the main part: ONE of these at a time, chosen by priority (the highest that is active wins):
        3  Listen player     (listen/listen.js)
        2  Station buttons   (station/station.js)
-       1  Section pill      (study/study.js)
-   - draw card: the pen, highlighter and eraser (draw/draw.js), shown only while drawing is on.
-   - a small floating note above the stack for short messages.
+       1  Section card      (study/study.js)
+   - the drawing tools (draw/draw.js), shown only while drawing is on.
+   A small floating note above the card shows short messages.
 
    A part joins the dock with zpDock.register({ name, priority, active(), mount(host), unmount(host) }).
    Call zpDock.refresh() whenever active() may have changed. The dock then mounts the best part into
-   the main card (host) and unmounts the one it replaces.
+   the main part (host) and unmounts the one it replaces.
 
    The dock publishes its own height as --zp-dock-h on <html>, so the page, the toasts and the
    "continued where you left off" note always keep clear of it, whatever is open.
@@ -26,12 +26,11 @@
     supported: !off,
     register: noop,
     refresh: noop,
-    line: noop,
+    tint: noop,
     note: noop,
     drawCard: function () { return null },
     setDraw: noop,
-    height: function () { return 0 },
-    card: function () { return null }
+    height: function () { return 0 }
   }
   window.zpDock = api
   if (off) return
@@ -39,14 +38,12 @@
   var providers = []
   var current = null
   var dock = null
-  var main = null
+  var card = null
   var host = null
-  var lineEl = null
   var drawEl = null
   var noteEl = null
   var noteTimer = null
   var drawOpen = false
-  var watcher = null
 
   function build() {
     if (dock) return
@@ -59,31 +56,24 @@
     noteEl.setAttribute('role', 'status')
     noteEl.setAttribute('aria-live', 'polite')
 
-    main = document.createElement('div')
-    main.className = 'zp-dock-card zp-dock-main'
-    main.hidden = true
-    lineEl = document.createElement('div')
-    lineEl.className = 'zp-dock-line'
-    lineEl.setAttribute('aria-hidden', 'true')
-    lineEl.innerHTML = '<span></span>'
+    card = document.createElement('div')
+    card.className = 'zp-dock-card'
+
     host = document.createElement('div')
-    host.className = 'zp-dock-host'
-    main.appendChild(lineEl)
-    main.appendChild(host)
+    host.className = 'zp-dock-main'
+    host.hidden = true
 
     drawEl = document.createElement('div')
-    drawEl.className = 'zp-dock-card zp-dock-draw'
+    drawEl.className = 'zp-dock-draw'
     drawEl.hidden = true
 
+    card.appendChild(host)
+    card.appendChild(drawEl)
     dock.appendChild(noteEl)
-    dock.appendChild(main)
-    dock.appendChild(drawEl)
+    dock.appendChild(card)
     document.body.appendChild(dock)
 
-    if (window.ResizeObserver) {
-      watcher = new window.ResizeObserver(measure)
-      watcher.observe(dock)
-    }
+    if (window.ResizeObserver) new window.ResizeObserver(measure).observe(dock)
     window.addEventListener('resize', measure)
   }
 
@@ -106,6 +96,17 @@
     return pick
   }
 
+  function show() {
+    var wasHidden = dock.hidden
+    dock.hidden = !current && !drawOpen
+    if (wasHidden && !dock.hidden) {
+      card.classList.remove('is-in')
+      void card.offsetWidth
+      card.classList.add('is-in')
+    }
+    measure()
+  }
+
   function refresh() {
     if (!providers.length) return
     build()
@@ -115,32 +116,24 @@
         try { current.unmount(host) } catch (error) { /* a broken part must not break the dock */ }
       }
       host.innerHTML = ''
-      lineEl.firstChild.style.width = '0'
       current = pick
-      main.setAttribute('role', 'region')
-      main.setAttribute('aria-label', pick ? pick.label || 'Lesson controls' : 'Lesson controls')
-      if (current && current.mount) {
-        main.hidden = false
-        main.classList.remove('is-in')
-        void main.offsetWidth
-        main.classList.add('is-in')
-        current.mount(host)
-      }
+      host.setAttribute('role', 'region')
+      host.setAttribute('aria-label', pick && pick.label ? pick.label : 'Lesson controls')
+      host.hidden = !current
+      if (current && current.mount) current.mount(host)
     }
-    main.hidden = !current
-    dock.hidden = !current && !drawOpen
-    measure()
+    host.hidden = !current
+    show()
   }
 
-  /* a thin progress line along the top edge of the main card, in the colour of the current section */
-  function line(percent, color) {
-    if (!lineEl) return
-    lineEl.firstChild.style.width = Math.max(0, Math.min(100, percent)) + '%'
-    if (color) main.style.setProperty('--sec', color)
-    else main.style.removeProperty('--sec')
+  /* the card takes the colour of the section being read or listened to */
+  function tint(color) {
+    build()
+    if (color) card.style.setProperty('--sec', color)
+    else card.style.removeProperty('--sec')
   }
 
-  /* a short message above the stack. tip is a quiet message, otherwise it is a warning */
+  /* a short message above the card. tip is a quiet message, otherwise it is a warning */
   function note(text, tip, ms) {
     build()
     clearTimeout(noteTimer)
@@ -160,24 +153,19 @@
     drawOpen = !!open
     drawEl.hidden = !drawOpen
     root.classList.toggle('zp-drawing', drawOpen)
-    dock.hidden = !current && !drawOpen
-    measure()
+    show()
   }
 
   api.register = function (provider) {
     providers.push(provider)
   }
   api.refresh = refresh
-  api.line = line
+  api.tint = tint
   api.note = note
   api.setDraw = setDraw
   api.drawCard = function () {
     build()
     return drawEl
-  }
-  api.card = function () {
-    build()
-    return main
   }
   api.height = function () {
     return dock && !dock.hidden ? Math.ceil(dock.getBoundingClientRect().height) : 0

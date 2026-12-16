@@ -51,8 +51,6 @@ html[data-theme="dark"] .zp-ink-h { mix-blend-mode: normal; opacity: 0.38; }
 
 /* ---------- the drawing tools: a card in the shared dock (dock/dock.css) ----------
    One row of six 44px buttons. Tap the pen or highlighter again for colours and size; the three dots hold the rest. */
-.zp-draw-bar { padding-top: 8px; }
-
 .zp-draw-btn {
   position: relative;
   flex: 0 0 auto;
@@ -99,28 +97,38 @@ html[data-theme="dark"] .zp-ink-h { mix-blend-mode: normal; opacity: 0.38; }
 
 .zp-draw-btn:focus-visible,
 .zp-draw-sw:focus-visible,
-.zp-draw-size:focus-visible,
-.zp-draw-item:focus-visible {
+.zp-draw-size:focus-visible {
   outline: 2px solid var(--zp-accent);
   outline-offset: 2px;
 }
 
-/* the colours and sizes panel: colours on the left, sizes on the right, centred as one row */
-.zp-draw-colors {
+/* ---------- the drawing tools are the second part of the dock's bar ----------
+   Every tool is always on the bar, in groups: tools, undo and redo, colours, sizes, options, and clear and close.
+   On a wide screen it is one row. On a narrower one the groups wrap onto a second line instead of hiding. */
+.zp-draw-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 4px 20px;
+  gap: 4px 18px;
 }
 
-.zp-draw-colors[hidden] { display: none; }
-
-.zp-draw-sws,
-.zp-draw-sizes {
+.zp-draw-group {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+/* colours and sizes stay together. When the bar is too narrow for one row, they take a row of their own, last. */
+.zp-draw-style {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 18px;
+}
+
+@media (max-width: 959px) {
+  .zp-draw-style { order: 1; flex-basis: 100%; }
 }
 
 .zp-draw-sw {
@@ -175,48 +183,11 @@ html[data-theme="dark"] .zp-ink-h { mix-blend-mode: normal; opacity: 0.38; }
 .zp-draw-size[data-size="2"] span { width: 18px; height: 18px; }
 .zp-draw-size.is-on { border-color: var(--zp-accent); background: var(--zp-accent-soft); }
 
-/* the three-dot menu: a list of full-width items, each 44px tall or more */
-.zp-draw-menu { padding: 6px; }
+/* colours and sizes stay in place but dim when the tool is the eraser or the hand */
+.zp-draw-sw[disabled],
+.zp-draw-size[disabled] { opacity: 0.35; cursor: default; }
 
-.zp-draw-item {
-  width: 100%;
-  min-height: 48px;
-  padding: 0 14px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  border: 0;
-  border-radius: var(--zp-radius-md);
-  background: transparent;
-  font-family: var(--zp-font);
-  font-weight: 600;
-  font-size: 14.5px;
-  text-align: left;
-  color: var(--zp-text);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  touch-action: manipulation;
-}
-
-.zp-draw-item svg {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.zp-draw-item[disabled] { opacity: 0.4; cursor: default; }
-.zp-draw-item[hidden] { display: none; }
-.zp-draw-item.is-on { background: var(--zp-accent-soft); color: var(--zp-accent); }
-.zp-draw-item.is-confirm { background: var(--zp-warn-soft); color: var(--zp-warn); }
-
-@media (hover: hover) {
-  .zp-draw-item:not([disabled]):hover { background: var(--zp-accent-soft); }
-}
+.zp-draw-btn.is-confirm { border-color: var(--zp-warn); background: var(--zp-warn-soft); color: var(--zp-warn); }
 
 /* the size of the pen and the highlighter shows as a dot on their buttons */
 .zp-draw-btn[data-size]::after {

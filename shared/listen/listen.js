@@ -191,7 +191,7 @@
     parts.num.textContent = number
     parts.title.textContent = title
     parts.where.setAttribute('aria-label', 'Show the part being read: ' + title)
-    dock.line((index + 1) / data.items.length * 100, color)
+    dock.tint(color)
     skipLabels()
 
     var quiet = justOpened
@@ -373,7 +373,6 @@
     player.on('state', updatePlay)
     player.on('end', function () {
       if (!opened || !parts.title) return
-      dock.line(100)
       parts.num.textContent = ''
       parts.title.textContent = 'End of the lesson'
       clearMark()
@@ -528,7 +527,6 @@
     message('')
     root.classList.remove('zp-listening')
     dock.refresh()
-    dock.line(0)
     announce(false)
   }
 

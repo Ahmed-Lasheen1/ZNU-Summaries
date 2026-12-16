@@ -88,7 +88,6 @@
     redo: svg('<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 15-6.7L21 13"/>'),
     clear: svg('<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>'),
     done: svg('<polyline points="20 6 9 17 4 12"/>'),
-    more: svg('<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'),
     finger: svg('<path d="M9.5 3v8.5a2.5 2.5 0 0 0 5 0V3"/><path d="M11 11h2"/><path d="M3 19.5c2-2.6 4-2.6 6 0s4 2.6 6 0 4-2.6 6 0"/>')
   }
 
@@ -1159,7 +1158,6 @@
     if (!strokes.length) return
     if (!parts.clear.classList.contains('is-confirm')) {
       parts.clear.classList.add('is-confirm')
-      parts.clear.querySelector('span').textContent = 'Tap again to clear all'
       message('Tap Clear again to remove all your notes.')
       clearTimeout(confirmTimer)
       confirmTimer = setTimeout(resetConfirm, 3500)
@@ -1179,7 +1177,6 @@
     clearTimeout(confirmTimer)
     if (!parts.clear) return
     parts.clear.classList.remove('is-confirm')
-    parts.clear.querySelector('span').textContent = 'Clear all notes'
     message('')
   }
 
@@ -1191,62 +1188,37 @@
     parts.clear.disabled = !strokes.length
   }
 
-  /* the colours and sizes of the active pen or highlighter, in a small panel above the tools */
+  /* the colours and sizes of the active pen or highlighter. They are always on the bar, so the layout never jumps:
+     with the eraser or the hand they stay in place and are dimmed. */
   function buildSwatches() {
+    var live = tool === 'pen' || tool === 'hi'
+    var set = tool === 'hi' ? HI : PEN
+    var current = tool === 'hi' ? prefs.hc : prefs.pc
+    var size = tool === 'hi' ? prefs.hz : prefs.pz
     parts.colors.innerHTML = ''
-    var set = tool === 'pen' ? PEN : (tool === 'hi' ? HI : [])
-    var current = tool === 'pen' ? prefs.pc : prefs.hc
-    var size = tool === 'pen' ? prefs.pz : prefs.hz
-    var group = document.createElement('div')
-    group.className = 'zp-draw-sws'
-    group.setAttribute('role', 'group')
-    group.setAttribute('aria-label', 'Colour')
+    parts.sizes.innerHTML = ''
     set.forEach(function (entry) {
       var button = document.createElement('button')
       button.type = 'button'
-      button.className = 'zp-draw-sw' + (entry[0] === current ? ' is-on' : '')
+      button.className = 'zp-draw-sw' + (live && entry[0] === current ? ' is-on' : '')
       button.style.setProperty('--c', entry[1])
       button.setAttribute('data-color', entry[0])
       button.setAttribute('aria-label', entry[2])
-      button.setAttribute('aria-pressed', String(entry[0] === current))
-      group.appendChild(button)
+      button.setAttribute('aria-pressed', String(live && entry[0] === current))
+      button.disabled = !live
+      parts.colors.appendChild(button)
     })
-    var sizes = document.createElement('div')
-    sizes.className = 'zp-draw-sizes'
-    sizes.setAttribute('role', 'group')
-    sizes.setAttribute('aria-label', 'Size')
     SIZE_NAMES.forEach(function (name, index) {
       var button = document.createElement('button')
       button.type = 'button'
-      button.className = 'zp-draw-size' + (index === size ? ' is-on' : '')
+      button.className = 'zp-draw-size' + (live && index === size ? ' is-on' : '')
       button.setAttribute('data-size', String(index))
-      button.setAttribute('aria-label', name)
-      button.setAttribute('aria-pressed', String(index === size))
+      button.setAttribute('aria-label', name + ' size')
+      button.setAttribute('aria-pressed', String(live && index === size))
       button.innerHTML = '<span></span>'
-      sizes.appendChild(button)
+      button.disabled = !live
+      parts.sizes.appendChild(button)
     })
-    parts.colors.appendChild(group)
-    parts.colors.appendChild(sizes)
-    if (!set.length) closePops()
-  }
-
-  /* the two small panels: colours (tap the active pen again) and more (the three dots) */
-  function closePops() {
-    if (!parts.colors) return
-    parts.colors.hidden = true
-    parts.menu.hidden = true
-    parts.more.setAttribute('aria-expanded', 'false')
-    parts.pen.setAttribute('aria-expanded', 'false')
-    parts.hi.setAttribute('aria-expanded', 'false')
-  }
-
-  function togglePop(name) {
-    var pop = name === 'colors' ? parts.colors : parts.menu
-    var open = pop.hidden
-    closePops()
-    pop.hidden = !open
-    if (name === 'more') parts.more.setAttribute('aria-expanded', String(open))
-    else parts[tool].setAttribute('aria-expanded', String(open))
   }
 
   function paintTool() {
@@ -1257,7 +1229,7 @@
     parts.pen.setAttribute('data-size', String(prefs.pz))
     parts.hi.setAttribute('data-size', String(prefs.hz))
     var ruled = tool === 'pen' ? prefs.ps : prefs.hs
-    parts.straight.hidden = !(tool === 'pen' || tool === 'hi')
+    parts.straight.disabled = !(tool === 'pen' || tool === 'hi')
     parts.straight.classList.toggle('is-on', !!ruled)
     parts.straight.setAttribute('aria-pressed', String(!!ruled))
   }
@@ -1317,21 +1289,29 @@
     bar = window.zpDock.drawCard()
     bar.classList.add('zp-draw-bar')
     bar.innerHTML =
-      '<div class="zp-dock-row zp-dock-row--solo" role="toolbar" aria-label="Drawing tools">' +
-        button('pen', 'Pen', ICON.pen, ' aria-haspopup="dialog" aria-expanded="false"') +
-        button('hi', 'Highlighter', ICON.hi, ' aria-haspopup="dialog" aria-expanded="false"') +
-        button('erase', 'Eraser', ICON.erase) +
-        button('hand', 'Hand: scroll the page', ICON.hand) +
-        button('undo', 'Undo', ICON.undo) +
-        button('more', 'More drawing tools', ICON.more, ' aria-haspopup="dialog" aria-expanded="false"') +
-      '</div>' +
-      '<div class="zp-pop zp-draw-colors" role="dialog" aria-label="Colour and size" hidden></div>' +
-      '<div class="zp-pop zp-draw-menu" role="dialog" aria-label="More drawing tools" hidden>' +
-        item('redo', 'Redo', ICON.redo) +
-        item('finger', 'Draw with finger', ICON.finger) +
-        item('straight', 'Straight lines', ICON.ruler) +
-        item('clear', 'Clear all notes', ICON.clear) +
-        item('done', 'Close drawing', ICON.done) +
+      '<div class="zp-draw-row" role="toolbar" aria-label="Drawing tools">' +
+        '<div class="zp-draw-group">' +
+          button('pen', 'Pen', ICON.pen) +
+          button('hi', 'Highlighter', ICON.hi) +
+          button('erase', 'Eraser', ICON.erase) +
+          button('hand', 'Hand: scroll the page', ICON.hand) +
+        '</div>' +
+        '<div class="zp-draw-group">' +
+          button('undo', 'Undo', ICON.undo) +
+          button('redo', 'Redo', ICON.redo) +
+        '</div>' +
+        '<div class="zp-draw-style">' +
+          '<div class="zp-draw-group zp-draw-colors" role="group" aria-label="Colour"></div>' +
+          '<div class="zp-draw-group zp-draw-sizes" role="group" aria-label="Size"></div>' +
+        '</div>' +
+        '<div class="zp-draw-group">' +
+          button('finger', 'Draw with finger', ICON.finger) +
+          button('straight', 'Straight lines', ICON.ruler) +
+        '</div>' +
+        '<div class="zp-draw-group">' +
+          button('clear', 'Clear all notes', ICON.clear) +
+          button('done', 'Close drawing', ICON.done) +
+        '</div>' +
       '</div>'
 
     parts = {
@@ -1344,9 +1324,8 @@
       undo: bar.querySelector('[data-act="undo"]'),
       redo: bar.querySelector('[data-act="redo"]'),
       clear: bar.querySelector('[data-act="clear"]'),
-      more: bar.querySelector('[data-act="more"]'),
-      menu: bar.querySelector('.zp-draw-menu'),
-      colors: bar.querySelector('.zp-draw-colors')
+      colors: bar.querySelector('.zp-draw-colors'),
+      sizes: bar.querySelector('.zp-draw-sizes')
     }
 
     bar.addEventListener('click', function (event) {
@@ -1367,29 +1346,13 @@
       var target = event.target.closest ? event.target.closest('[data-act]') : null
       if (!target || target.disabled) return
       var act = target.getAttribute('data-act')
-      if (act === 'pen' || act === 'hi') {
-        if (tool === act) togglePop('colors')
-        else {
-          closePops()
-          setTool(act)
-        }
-      } else if (act === 'erase' || act === 'hand') {
-        closePops()
-        setTool(act)
-      } else if (act === 'more') togglePop('more')
+      if (act === 'pen' || act === 'hi' || act === 'erase' || act === 'hand') setTool(act)
       else if (act === 'finger') toggleFinger()
       else if (act === 'straight') toggleStraight()
       else if (act === 'undo') undo()
       else if (act === 'redo') redo()
       else if (act === 'clear') clearAll()
       else if (act === 'done') close()
-    })
-
-    /* a tap outside the small panels closes them */
-    document.addEventListener('click', function (event) {
-      if (!opened || !parts.menu || (parts.menu.hidden && parts.colors.hidden)) return
-      if (event.target.closest && event.target.closest('.zp-pop, .zp-draw-bar')) return
-      closePops()
     })
 
     surface.addEventListener('pointerdown', onDown)
@@ -1425,13 +1388,7 @@
         event.preventDefault()
         redo()
       } else if (event.key === 'Escape') {
-        if (parts.menu && (!parts.menu.hidden || !parts.colors.hidden)) {
-          var opener = parts.menu.hidden ? parts[tool] : parts.more
-          closePops()
-          if (opener) opener.focus()
-        } else {
-          close()
-        }
+        close()
       }
     })
 
@@ -1472,7 +1429,6 @@
     dropLive()
     resetConfirm()
     hideRing()
-    closePops()
     window.zpDock.setDraw(false)
     surface.hidden = true
     render()

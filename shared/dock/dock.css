@@ -40,30 +40,22 @@ html.zp-docked body { padding-bottom: calc(var(--zp-dock-h, 0px) + 20px); }
   pointer-events: auto;
 }
 
-.zp-dock-main.is-in { animation: zp-dock-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
+.zp-dock-card.is-in { animation: zp-dock-in 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
 
 @keyframes zp-dock-in {
   from { opacity: 0; transform: translateY(14px); }
   to   { opacity: 1; transform: none; }
 }
 
-/* the progress line along the top edge */
-.zp-dock-line {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 3px;
-  border-radius: 20px 20px 0 0;
-  overflow: hidden;
-}
+.zp-dock-main[hidden],
+.zp-dock-draw[hidden] { display: none; }
 
-.zp-dock-line span {
-  display: block;
-  width: 0;
-  height: 100%;
-  background: var(--sec-d);
-  transition: width 240ms ease;
+/* the drawing tools are the second part of the same bar, under a thin line */
+.zp-dock-draw { padding-top: 8px; }
+
+.zp-dock-main:not([hidden]) + .zp-dock-draw {
+  margin-top: 8px;
+  border-top: 1px solid var(--zp-border);
 }
 
 /* ---------- the top row: a left chip, the middle title, a right button ---------- */
@@ -295,6 +287,33 @@ button.zp-dchip::before { content: ""; position: absolute; left: 0; right: 0; to
 .zp-dock-note.is-shown { display: block; }
 .zp-dock-note.is-tip { color: var(--zp-text); }
 
+/* ---------- tablets and laptops: a wider bar, and each part on one row ----------
+   The top row and the button row become one row: where you are on the left, the buttons on the right. */
+@media (min-width: 700px) {
+  .zp-dock-card { width: min(980px, 100%); padding: 6px 14px 6px; }
+
+  .zp-dock-main > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+  }
+
+  .zp-dock-main .zp-dock-top,
+  .zp-dock-main .zp-dock-l,
+  .zp-dock-main .zp-dock-r { display: contents; }
+
+  .zp-dock-main .zp-dock-mid { flex: 1 1 auto; justify-content: flex-start; }
+  .zp-dock-main .zp-dock-row { margin-top: 0; flex: 0 0 auto; }
+  .zp-dock-main .zp-dock-r:empty { display: none; }
+
+  /* the title sits on the left, the buttons then the close or check button on the right */
+  .zp-dock-main .zp-dock-row { order: 4; }
+  .zp-dock-main .zp-dock-r > * { order: 5; }
+
+  .zp-pop { right: auto; width: min(400px, calc(100% - 16px)); }
+}
+
 /* ---------- small screens ---------- */
 @media (max-width: 380px) {
   .zp-dock { padding-left: 8px; padding-right: 8px; }
@@ -307,8 +326,7 @@ button.zp-dchip::before { content: ""; position: absolute; left: 0; right: 0; to
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .zp-dock-main.is-in { animation: none; }
-  .zp-dock-line span,
+  .zp-dock-card.is-in { animation: none; }
   .zp-dbtn { transition: none; }
 }
 

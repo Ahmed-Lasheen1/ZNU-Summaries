@@ -187,6 +187,37 @@ html[data-theme="dark"] .zp-ink-h { mix-blend-mode: normal; opacity: 0.38; }
 .zp-draw-sw[disabled],
 .zp-draw-size[disabled] { opacity: 0.35; cursor: default; }
 
+.zp-draw-pill {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 16px 0 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--zp-border);
+  border-radius: var(--zp-radius-pill);
+  background: transparent;
+  font-family: var(--zp-font);
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--zp-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.zp-draw-pill[hidden] { display: none; }
+.zp-draw-pill svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.zp-draw-pill.is-on { border-color: var(--zp-accent); background: var(--zp-accent-soft); color: var(--zp-accent); }
+.zp-draw-pill:focus-visible { outline: 2px solid var(--zp-accent); outline-offset: 2px; }
+
+@media (hover: hover) {
+  .zp-draw-pill:not(.is-on):hover { border-color: var(--zp-accent); }
+}
+
 .zp-draw-btn.is-confirm { border-color: var(--zp-warn); background: var(--zp-warn-soft); color: var(--zp-warn); }
 
 /* the size of the pen and the highlighter shows as a dot on their buttons */

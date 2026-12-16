@@ -34,7 +34,8 @@
    - From the first pen touch on, the pen draws and a finger scrolls and pinch-zooms. The device remembers this.
    - A quick finger tap still works on the lesson underneath (open an answer or a quick check, turn a card), and a swipe scrolls.
      Taps are ignored while the pen is down, just after it lifts (a resting palm), during a pinch and while the page is moving.
-   - The "Draw with finger" button (shown only on pen devices) lets a finger draw again, for example when the pen is flat.
+   - The "Pen only" button (shown only on pen devices, on by default) lets a finger draw too when it is switched off, for example
+     when the pen is flat. That choice is for this visit only and is never saved.
 
    THE TOOLS (they live in the shared dock at the bottom, dock/dock.js, one row of six 44px buttons):
    pen, highlighter, eraser, hand, undo and "more". Tap the pen or highlighter again for its colours and size.
@@ -91,7 +92,8 @@
     finger: svg('<path d="M9.5 3v8.5a2.5 2.5 0 0 0 5 0V3"/><path d="M11 11h2"/><path d="M3 19.5c2-2.6 4-2.6 6 0s4 2.6 6 0 4-2.6 6 0"/>')
   }
 
-  var prefs = { pz: 1, hz: 1, ps: false, hs: true, pc: 'ink', hc: 'y', tip: false, pen: false, finger: false }
+  var prefs = { pz: 1, hz: 1, ps: false, hs: true, pc: 'ink', hc: 'y', tip: false, pen: false }
+  var fingerDraws = false   /* "Pen only" switched off: for this visit only, never saved */
   var strokes = []
   var undoStack = []
   var redoStack = []
@@ -988,7 +990,7 @@
 
   /* ---------- pen draws, finger scrolls ---------- */
   function fingerScrolls() {
-    return !!(prefs.pen && !prefs.finger)
+    return !!(prefs.pen && !fingerDraws)
   }
 
   /* 'manipulation' lets the browser scroll and pinch-zoom; an empty value keeps the stylesheet's 'none' */
@@ -996,8 +998,9 @@
     if (!surface) return
     surface.style.touchAction = fingerScrolls() ? 'manipulation' : ''
     parts.finger.hidden = !prefs.pen
-    parts.finger.classList.toggle('is-on', !!prefs.finger)
-    parts.finger.setAttribute('aria-pressed', String(!!prefs.finger))
+    /* the button says what is on: Pen only is on until the student switches it off */
+    parts.finger.classList.toggle('is-on', !fingerDraws)
+    parts.finger.setAttribute('aria-pressed', String(!fingerDraws))
   }
 
   function notePen() {
@@ -1009,10 +1012,9 @@
   }
 
   function toggleFinger() {
-    prefs.finger = !prefs.finger
-    savePrefs()
+    fingerDraws = !fingerDraws
     paintInput()
-    message(prefs.finger ? 'Your finger draws too.' : 'The pen draws and your finger scrolls.', true)
+    message(fingerDraws ? 'Pen only is off: your finger draws too.' : 'Pen only: the pen draws and your finger scrolls.', true)
   }
 
   /* The pen must never scroll the page. Safari marks a pen touch as 'stylus'; other browsers send the pen's
@@ -1305,7 +1307,7 @@
           '<div class="zp-draw-group zp-draw-sizes" role="group" aria-label="Size"></div>' +
         '</div>' +
         '<div class="zp-draw-group">' +
-          button('finger', 'Draw with finger', ICON.finger) +
+          '<button type="button" class="zp-draw-pill" data-act="finger" aria-pressed="true" title="Only the pen draws. Your finger scrolls.">' + ICON.pen + '<span>Pen only</span></button>' +
           button('straight', 'Straight lines', ICON.ruler) +
         '</div>' +
         '<div class="zp-draw-group">' +

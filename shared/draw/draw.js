@@ -25,9 +25,12 @@
       (a ResizeObserver watches each one), an answer opening or closing, and every frame of an animation that moves the layout.
       Only the lines that changed are touched, so this stays cheap.
    4. An anchor that is "sticky" (the picture that stays in view beside the questions) holds its own ink inside itself, so the
-      ink moves with the picture natively, with no lag and no jumping while scrolling. Everything else is drawn on one layer over the page.
-   5. Ink on a part that is hidden (a closed answer, a station that is not shown, a card filtered out) is hidden with it
-      and comes back when the part is shown again.
+      ink moves with the picture natively, with no lag and no jumping while scrolling. The answer of a written question, of a
+      quick check and of a station question does the same (see RIDERS below): its ink lives inside the answer, so it opens,
+      closes, fades and hides together with the answer, and it is cut off at the edge of the answer while that moves.
+      Everything else is drawn on one layer over the page.
+   5. Ink on a part that is hidden (a station that is not shown, a card filtered out) is hidden with it and comes back when the
+      part is shown again. The ink of a closed answer stays inside that answer, so it is simply there again the moment it opens.
 
    STYLUS AND FINGER (tablets with a pen such as Apple Pencil or S Pen):
    - Until a pen has been used on this device, a finger (or mouse) draws.
@@ -71,6 +74,10 @@
 
   /* a part that has its own pieces: written-question cards and quick checks. Their pieces are separate anchors. */
   var PART_ROOT = '.zp-qa, details.zp-recall'
+
+  /* the answers that open and close: the answer of a written question, of a quick check and of a station question.
+     Their ink is kept inside them (see rule 4 above), so it moves, fades and hides together with them. */
+  var RIDERS = '.zp-qa-body, .zp-recall-answer, .zp-sq-answer'
 
   var PEN = [['ink', 'var(--zp-text)', 'Black'], ['red', '#e11d48', 'Red'], ['blue', '#2563eb', 'Blue'], ['green', '#059669', 'Green']]
   var HI = [['y', '#facc15', 'Yellow'], ['g', '#4ade80', 'Green'], ['p', '#f472b6', 'Pink'], ['b', '#60a5fa', 'Blue']]
@@ -224,6 +231,11 @@
     return sig
   }
 
+  /* true for an answer that opens and closes, whose ink lives inside it */
+  function rides(el) {
+    return !!(el && el.matches && el.matches(RIDERS))
+  }
+
   function add(el, all, pick, anchor) {
     all.push(el)
     if (anchor !== false) pick.push(el)
@@ -298,6 +310,8 @@
       var cs = window.getComputedStyle(el)
       if (!inClosed && cs.visibility !== 'hidden') {
         var ow = el.offsetWidth || r.width
+        /* without zoom the real width is the one with decimals: using it keeps the ink exactly where it was drawn */
+        if (Math.abs(r.width - ow) < 1) ow = r.width
         var scale = ow ? r.width / ow : 1
         if (!(scale > 0.2 && scale < 5)) scale = 1
         info.ok = true
@@ -505,13 +519,26 @@
     document.body.appendChild(layer)
   }
 
-  /* a sticky anchor (the picture that stays in view) holds its own ink, so the ink moves with it natively */
+  /* A sticky anchor (the picture that stays in view) and an answer that opens and closes hold their own ink,
+     so the ink moves with them natively. */
   function hostFor(el) {
     var host = el._zpHost
-    if (host) return host
+    if (host) {
+      /* another script may have moved the holder (a station answer is rebuilt when the page starts): put it back */
+      if (host.svg.parentNode !== el) el.appendChild(host.svg)
+      return host
+    }
     var box = document.createElementNS(NS, 'svg')
     box.setAttribute('class', 'zp-ink-host')
     box.setAttribute('aria-hidden', 'true')
+    if (rides(el)) {
+      /* the holder fills the answer, so the answer must be the box it is placed in */
+      if (window.getComputedStyle(el).position === 'static') el.style.position = 'relative'
+      /* the ink is cut off at the edge of the answer while it opens and closes */
+      box.style.overflow = 'hidden'
+      /* the answer's own "lines settle in" animation must not touch the ink */
+      box.style.animation = 'none'
+    }
     var g = document.createElementNS(NS, 'g')
     box.appendChild(g)
     el.appendChild(box)
@@ -597,7 +624,11 @@
       var el = s._el
       if (!el) return
       var info = measure(el, stamp)
-      if (!info.ok) return
+      if (!info.ok) {
+        /* a closed answer keeps its ink inside itself, where the answer hides it and shows it again */
+        if (rides(el) && el._zpHost && s._path && s._path.parentNode === el._zpHost.g) s._seen = stamp
+        return
+      }
 
       var r = info.r
       var w = r.width
@@ -609,7 +640,7 @@
       var target = gMain
       var local = pts
       var lineWidth = widthOf(s.t, s.z)
-      if (info.sticky) {
+      if (info.sticky || rides(el)) {
         target = hostFor(el).g
         local = s.p.map(function (q) {
           return [q[0] * info.ow - info.cl, (s.u ? q[1] * info.ow : q[1] * info.oh) - info.ct]

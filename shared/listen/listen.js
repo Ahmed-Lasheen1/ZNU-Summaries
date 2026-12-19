@@ -8,6 +8,8 @@
      On a station page the two outer buttons go to the previous and next station instead.
    It needs speech.js, reading.js and dock.js (loaded before it). Without them, or without speech support in
    the browser, nothing is added and the lesson works exactly as before.
+   Opening the player never moves the page by itself: it starts reading where the student is, and only
+   scrolls later, when the reading moves on to a passage that is off the screen.
    Other files talk to it through window.zpListen and the "zp-listen-state" event. */
 (function () {
   var root = document.documentElement
@@ -170,7 +172,8 @@
     next.setAttribute('aria-disabled', String(noNext))
   }
 
-  function show(index) {
+  /* still is true when the card has only just been built and is being filled in: the page must not move then */
+  function show(index, still) {
     if (!opened || !data || !parts.where) return
     var item = data.items[index]
     if (!item) return
@@ -193,6 +196,8 @@
     parts.where.setAttribute('aria-label', 'Show the part being read: ' + title)
     dock.tint(color)
     skipLabels()
+
+    if (still) return
 
     var quiet = justOpened
     justOpened = false
@@ -472,7 +477,9 @@
     fillVoices()
     updatePlay(player.state())
     skipLabels()
-    if (data) show(player.position())
+    /* only fill in the card: the player is still at the first passage here, and scrolling to it would
+       throw the page to the top before reading starts where the student is */
+    if (data) show(player.position(), true)
   }
 
   function unmount() {

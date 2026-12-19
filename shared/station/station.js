@@ -30,6 +30,9 @@
    - A cover without data-q (older pages) keeps the old behaviour: it fades when all the answers are shown.
    Every question is worth one point. Marks written in the markup (data-marks, zp-st-marks, zp-sq-marks) are ignored.
    Keyboard: left and right arrows change station, Space shows or hides all the answers, 1 to 9 show one answer.
+   After a mouse or touch click on a question, a cover or a Got it / Missed it button, that element gives up keyboard
+   focus, so Space goes back to showing or hiding all the answers instead of toggling the thing that was just tapped.
+   Keyboard users are not affected: Enter and Space on a focused question or cover still work.
    Listen and Draw work here too. While Listen reads, the answers open when it reaches them.
    The student's own ink needs nothing from this file: draw/draw.js ties every stroke to the part under the pen
    (a question, an answer, or the picture) and keeps it there when answers open or the picture stays in view.
@@ -110,6 +113,13 @@
 
   function reduced() {
     return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  }
+
+  /* After a real mouse or touch click (event.detail > 0; a keyboard press has 0), the tapped element lets go of
+     keyboard focus, so the next Space press is not "pressed" on it again. */
+  function dropFocus(event, node) {
+    if (!event || !(event.detail > 0) || !node || !node.blur) return
+    if (document.activeElement === node) node.blur()
   }
 
   /* when the page has been scrolled down, a new station starts at the tab row. Otherwise nothing moves. */
@@ -935,16 +945,20 @@
     var cover = target.closest('.zp-cover.is-linked')
     if (cover) {
       openCover(cover)
+      dropFocus(event, cover)
       return
     }
     var mark = target.closest('[data-mark]')
     if (mark) {
       var row = mark.closest('li')
       if (row) setMark(row, mark.getAttribute('data-mark'))
+      dropFocus(event, mark)
       return
     }
     if (target.closest('.zp-sq-answer')) return
-    toggleQ(target.closest('.zp-sq > li'))
+    var item = target.closest('.zp-sq > li')
+    toggleQ(item)
+    if (item) dropFocus(event, item._question)
   }
 
   function onPageKey(event) {

@@ -1,5 +1,7 @@
 /* RECALL: shows "1 of 3 checked" above a group of quick checks and, when every check
-   in the group has been opened, celebrates (see core/celebrate.js). */
+   in the group has been opened, celebrates (see core/celebrate.js).
+   After a mouse or touch click on a question, it gives up keyboard focus, so Space scrolls
+   the page instead of closing the check again. Keyboard users are not affected. */
 (function () {
   var groups = []
 
@@ -78,9 +80,12 @@
 
   document.addEventListener('click', function (event) {
     var target = event.target
-    if (target && target.closest && target.closest('.zp-recall summary')) {
-      setTimeout(refreshAll, 80)
-    }
+    var summary = target && target.closest ? target.closest('.zp-recall summary') : null
+    if (!summary) return
+    setTimeout(refreshAll, 80)
+    /* a real mouse or touch click has detail > 0 (a keyboard press has 0).
+       The blur waits a moment so the browser finishes opening or closing the check first. */
+    if (event.detail > 0) setTimeout(function () { summary.blur() }, 0)
   })
 
   if (document.readyState === 'loading') {

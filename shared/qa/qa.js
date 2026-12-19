@@ -5,6 +5,8 @@
      It slides away while scrolling down and returns when scrolling up.
    - Each lesson shows how many of its questions are rated, and finishing every question celebrates.
    - While the Listen player reads an answer, its card opens by itself.
+   - After a mouse or touch click, the question gives up keyboard focus, so Space scrolls the page instead of closing the card.
+     Keyboard users are not affected: Enter and Space on a focused question still open and close it.
    Without this script, or in the PDF view, every answer is simply shown.
    Ratings are stored by a short fingerprint of the question text, so reordering the page does not lose them.
    Storage is wrapped so the page keeps working where storage is blocked. */
@@ -258,7 +260,12 @@
     q.setAttribute('tabindex', '0')
     q.setAttribute('aria-expanded', 'false')
     q.setAttribute('aria-controls', panel.id)
-    q.addEventListener('click', function () { toggle(card) })
+    q.addEventListener('click', function (event) {
+      toggle(card)
+      /* a real mouse or touch click has detail > 0 (a keyboard press has 0): let go of focus,
+         so the next Space scrolls the page instead of closing this card again */
+      if (event.detail > 0) q.blur()
+    })
     q.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault()
@@ -275,7 +282,10 @@
       '<button type="button" data-r="d" aria-pressed="false">Didn\u2019t know</button>'
     row.addEventListener('click', function (event) {
       var button = event.target.closest ? event.target.closest('button[data-r]') : null
-      if (button) rate(card, button.getAttribute('data-r'))
+      if (button) {
+        rate(card, button.getAttribute('data-r'))
+        if (event.detail > 0) button.blur()
+      }
     })
     body.appendChild(row)
     card._rate = row

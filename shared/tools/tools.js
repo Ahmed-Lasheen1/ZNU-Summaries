@@ -218,7 +218,10 @@
 
   function lessonAddress() {
     var address = String(window.location.href)
-    return /^https?:/.test(address) ? address.split('#')[0] : null
+    if (/^https?:/.test(address)) return address.split('#')[0]
+    /* a saved copy runs from about:srcdoc; the app passes the lesson's real address */
+    var saved = String(window.__ZP_URL__ || '')
+    return /^https:\/\/[^\/]+\.github\.io\//.test(saved) ? saved.split('#')[0] : null
   }
 
   /* The lesson is opened on its own as numbered pages (see print/pdf.js), where the Download PDF
@@ -239,7 +242,7 @@
     }
 
     /* an offline copy has no web address to open its PDF pages from */
-    say(buttons.pdf, 'Open this lesson online to save it as a PDF')
+    say(buttons.pdf, 'Connect to the internet to save this lesson as a PDF')
   }
 
   /* index places a setting in the slide-out menu (0 is the first).

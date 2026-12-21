@@ -224,25 +224,50 @@
     return /^https:\/\/[^\/]+\.github\.io\//.test(saved) ? saved.split('#')[0] : null
   }
 
+  /* A link click, used inside the app's frame. It gives no "was it blocked" answer, so the
+     frame is never sent away from the lesson by a wrong guess. */
+  function openInNewTab(url) {
+    var link = document.createElement('a')
+    link.href = url
+    link.target = '_blank'
+    link.rel = 'noopener'
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+  }
+
   /* The lesson is opened on its own as numbered pages (see print/pdf.js), where the Download PDF
      button builds the file. This also works in home-screen web apps, which cannot print. */
   function savePdf() {
-    var address = lessonAddress()
+    var framed = window.top !== window
 
-    if (address) {
-      var opened = window.open(address + '#print', '_blank')
-      if (opened) {
-        say(buttons.pdf, 'Opening the PDF pages...')
-      } else {
-        /* a home-screen app can refuse a new window: open the pages in this window */
-        window.location.href = address + '#print'
-        window.location.reload()
-      }
+    /* inside the app, a saved copy can run offline, but its PDF pages come from the web */
+    if (framed && !navigator.onLine) {
+      say(buttons.pdf, 'Connect to the internet to save this lesson as a PDF')
       return
     }
 
-    /* an offline copy has no web address to open its PDF pages from */
-    say(buttons.pdf, 'Connect to the internet to save this lesson as a PDF')
+    var address = lessonAddress()
+
+    if (!address) {
+      say(buttons.pdf, 'Close this lesson and open it again to save it as a PDF')
+      return
+    }
+
+    if (framed) {
+      openInNewTab(address + '#print')
+      say(buttons.pdf, 'Opening the PDF pages...')
+      return
+    }
+
+    var opened = window.open(address + '#print', '_blank')
+    if (opened) {
+      say(buttons.pdf, 'Opening the PDF pages...')
+    } else {
+      /* a home-screen app can refuse a new window: open the pages in this window */
+      window.location.href = address + '#print'
+      window.location.reload()
+    }
   }
 
   /* index places a setting in the slide-out menu (0 is the first).

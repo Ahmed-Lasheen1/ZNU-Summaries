@@ -32,6 +32,12 @@
    5. Ink on a part that is hidden (a station that is not shown, a card filtered out) is hidden with it and comes back when the
       part is shown again. The ink of a closed answer stays inside that answer, so it is simply there again the moment it opens.
 
+   MORE PEN HABITS from note apps:
+   - Pressure: the pen draws thicker when pressed harder (freehand pen lines only, on screens and pens that report it).
+   - Side button: holding the pen's side button (or using its eraser end) rubs out until the pen lifts.
+   - Scribble to erase: scratching back and forth over pen writing with the pen removes it. Highlights are left alone.
+   - Two-finger tap: undoes the last step.
+
    STYLUS AND FINGER (tablets with a pen such as Apple Pencil or S Pen):
    - Until a pen has been used on this device, a finger (or mouse) draws.
    - From the first pen touch on, the pen draws and a finger scrolls and pinch-zooms. The device remembers this.
@@ -110,6 +116,8 @@
   var penLiftedAt = 0
   var scrolledAt = 0
   var tap = null           /* a finger touch that may still turn out to be a tap */
+  var temp = null          /* 'erase' while the pen's side button or eraser end is in use */
+  var fingers = null       /* the finger touches that may turn out to be a two-finger tap */
   var opened = false
   var layer = null
   var gMain = null
@@ -565,12 +573,45 @@
     return d + ' L' + last[0].toFixed(1) + ' ' + last[1].toFixed(1)
   }
 
+  /* a pressure line: a dot at every point, joined by tapered pieces. Each point is [x, y, thickness factor] */
+  function outline(pts, width) {
+    var d = ''
+    function f(n) { return n.toFixed(2) }
+    for (var i = 0; i < pts.length; i++) {
+      var p = pts[i]
+      var r = width * p[2] / 2
+      d += 'M' + f(p[0] - r) + ' ' + f(p[1]) + 'a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0a' +
+        f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0z'
+      if (!i) continue
+      var q = pts[i - 1]
+      var len = dist(q, p)
+      if (!len) continue
+      var nx = -(p[1] - q[1]) / len
+      var ny = (p[0] - q[0]) / len
+      var a = width * q[2] / 2
+      d += 'M' + f(q[0] + nx * a) + ' ' + f(q[1] + ny * a) + 'L' + f(p[0] + nx * r) + ' ' + f(p[1] + ny * r) +
+        'L' + f(p[0] - nx * r) + ' ' + f(p[1] - ny * r) + 'L' + f(q[0] - nx * a) + ' ' + f(q[1] - ny * a) + 'z'
+    }
+    return d
+  }
+
+  /* puts a shape on a path: a filled outline for a pressure line, an ordinary stroked line otherwise */
+  function paintPath(path, color, pts, width, sharp) {
+    var varies = !sharp && pts[0].length > 2
+    var d = varies ? outline(pts, width) : pathData(pts, sharp)
+    path.style.fill = varies ? colorOf(color) : ''
+    path.style.stroke = varies ? 'none' : colorOf(color)
+    if (path._d !== d) {
+      path.setAttribute('d', d)
+      path._d = d
+    }
+  }
+
   function makePath(type, color, pts, z, sharp) {
     var path = document.createElementNS(NS, 'path')
     var width = widthOf(type, z)
     path.setAttribute('class', type === 'h' ? 'zp-ink-h' : 'zp-ink-p')
-    path.setAttribute('d', pathData(pts, sharp))
-    path.style.stroke = colorOf(color)
+    paintPath(path, color, pts, width, sharp)
     path.style.strokeWidth = String(width)
     path.style.setProperty('--w', String(width))
     if (type === 'h') path.style.strokeLinecap = 'butt'
@@ -633,7 +674,9 @@
       var r = info.r
       var w = r.width
       var pts = s.p.map(function (q) {
-        return [r.left + sx + q[0] * w, r.top + sy + q[1] * (s.u ? w : r.height)]
+        var point = [r.left + sx + q[0] * w, r.top + sy + q[1] * (s.u ? w : r.height)]
+        if (q.length > 2) point.push(q[2])
+        return point
       })
       s._d = pts
 
@@ -643,17 +686,15 @@
       if (info.sticky || rides(el)) {
         target = hostFor(el).g
         local = s.p.map(function (q) {
-          return [q[0] * info.ow - info.cl, (s.u ? q[1] * info.ow : q[1] * info.oh) - info.ct]
+          var point = [q[0] * info.ow - info.cl, (s.u ? q[1] * info.ow : q[1] * info.oh) - info.ct]
+          if (q.length > 2) point.push(q[2])
+          return point
         })
         lineWidth = Math.round(lineWidth / info.scale * 100) / 100
       }
 
       var path = strokePath(s)
-      var d = pathData(local, isSharp(s.sh))
-      if (path._d !== d) {
-        path.setAttribute('d', d)
-        path._d = d
-      }
+      paintPath(path, s.c, local, lineWidth, isSharp(s.sh))
       if (path._w !== lineWidth) {
         path.style.strokeWidth = String(lineWidth)
         path.style.setProperty('--w', String(lineWidth))
@@ -781,9 +822,13 @@
 
   function liveUpdate() {
     if (!cur || !live) return
-    var pts = cur.pts.map(function (q) { return [q[0] + cur.sx, q[1] + cur.sy] })
+    var pts = cur.pts.map(function (q) {
+      var point = [q[0] + cur.sx, q[1] + cur.sy]
+      if (q.length > 2) point.push(q[2])
+      return point
+    })
     var sharp = cur.line || (cur.snapped && isSharp(cur.snapped.sh))
-    live.path.setAttribute('d', pathData(pts, !!sharp && !cur.morphing))
+    paintPath(live.path, cur.c, pts, widthOf(cur.t, cur.z), !!sharp && !cur.morphing)
   }
 
   function dropLive() {
@@ -791,10 +836,137 @@
     live = null
   }
 
-  function addPoint(x, y) {
+  function addPoint(x, y, pressure) {
     var last = cur.pts[cur.pts.length - 1]
     if (Math.abs(x - last[0]) + Math.abs(y - last[1]) < MIN_STEP) return
-    cur.pts.push([x, y])
+    var point = [x, y]
+    if (last.length > 2) point.push(thickness(pressure, last[2]))
+    cur.pts.push(point)
+  }
+
+  /* 0.5 pressure is the chosen size; lighter is thinner, harder is thicker. Smoothed so the line does not wobble. */
+  function thickness(pressure, before) {
+    var f = Math.max(0.45, Math.min(1.6, 0.45 + 1.1 * (pressure || 0.5)))
+    if (before !== undefined) f = before * 0.6 + f * 0.4
+    return Math.round(f * 100) / 100
+  }
+
+  /* the side button (2) or the eraser end (32) of a pen */
+  function penButton(event) {
+    return event.pointerType === 'pen' && (event.button === 2 || event.button === 5 || (event.buttons & 34) !== 0)
+  }
+
+  /* drops the stroke in progress and puts back anything it had rubbed out */
+  function undoStroke() {
+    if (erasing) erasing.forEach(function (s) { strokes.push(s) })
+    erasing = null
+    abortStroke()
+    render()
+  }
+
+  function startErasing(x, y) {
+    erasing = []
+    render()
+    eraseAt(x, y)
+  }
+
+  /* how many times the line turns back on itself, left and right or up and down */
+  function turns(pts, k) {
+    var count = 0
+    var dir = 0
+    var edge = pts[0][k]
+    pts.forEach(function (p) {
+      var v = p[k]
+      if (!dir) {
+        if (Math.abs(v - edge) > 12) {
+          dir = v > edge ? 1 : -1
+          edge = v
+        }
+      } else if ((v - edge) * dir > 0) {
+        edge = v
+      } else if ((edge - v) * dir > 12) {
+        count += 1
+        dir = -dir
+        edge = v
+      }
+    })
+    return count
+  }
+
+  function crosses(a, b, c, d) {
+    function side(p, q, r) { return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]) }
+    return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0
+  }
+
+  /* scratching back and forth over pen writing removes it. Writing and shading that touch nothing stay as ink. */
+  function scribbleErase() {
+    var pts = cur.pts.map(function (q) { return [q[0] + cur.sx, q[1] + cur.sy] })
+    var box = bbox(pts)
+    if (Math.max(turns(pts, 0), turns(pts, 1)) < 4) return false
+    if (pathLength(pts) < 3 * Math.sqrt(box.w * box.w + box.h * box.h)) return false
+    var gone = strokes.filter(function (s) {
+      if (s.t !== 'p' || !s._d) return false
+      var inside = s._d.every(function (p) {
+        return p[0] >= box.x - 6 && p[0] <= box.x + box.w + 6 && p[1] >= box.y - 6 && p[1] <= box.y + box.h + 6
+      })
+      var hit = 0
+      for (var i = 1; i < pts.length; i++) {
+        for (var j = 1; j < s._d.length; j++) {
+          if (crosses(pts[i - 1], pts[i], s._d[j - 1], s._d[j])) hit += 1
+          if (hit > 1 || (hit && inside)) return true
+        }
+      }
+      /* a dot, such as the one on an i */
+      return inside && pathLength(s._d) < 6 && hits(pts, s._d[0][0], s._d[0][1], 8)
+    })
+    if (!gone.length) return false
+    gone.forEach(function (s) {
+      fadeOut(s)
+      strokes.splice(strokes.indexOf(s), 1)
+    })
+    undoStack.push({ k: 'del', list: gone })
+    redoStack = []
+    buzz(12)
+    return true
+  }
+
+  /* ---------- two-finger tap: undo ---------- */
+  function fingerTouches(list) {
+    return [].filter.call(list, function (t) { return t.touchType !== 'stylus' })
+  }
+
+  function gestureStart(event) {
+    var list = fingerTouches(event.touches)
+    if (penDown || Date.now() - penLiftedAt < 250) {
+      fingers = null
+      return
+    }
+    if (list.length === 1) fingers = { at: Date.now(), most: 1, spots: {}, bad: false }
+    if (!fingers) return
+    list.forEach(function (t) {
+      if (!fingers.spots[t.identifier]) fingers.spots[t.identifier] = [t.clientX, t.clientY]
+    })
+    fingers.most = Math.max(fingers.most, list.length)
+    /* the first finger of a two-finger tap must not leave a dot behind */
+    if (list.length > 1 && pointer !== null && strokeType === 'touch' && Date.now() - fingers.at < 250) undoStroke()
+  }
+
+  function gestureMove(event) {
+    if (!fingers) return
+    fingerTouches(event.touches).forEach(function (t) {
+      var spot = fingers.spots[t.identifier]
+      if (spot && dist(spot, [t.clientX, t.clientY]) > 12) fingers.bad = true
+    })
+  }
+
+  function gestureEnd(event) {
+    if (!fingers || fingerTouches(event.touches).length) return
+    var g = fingers
+    fingers = null
+    if (event.type === 'touchend' && g.most === 2 && !g.bad && !penDown && Date.now() - g.at < 350 && undoStack.length) {
+      undo()
+      buzz(8)
+    }
   }
 
   /* hold still after drawing: the stroke becomes the clean shape it was meant to be */
@@ -873,12 +1045,12 @@
     try { surface.setPointerCapture(event.pointerId) } catch (error) { /* ignore */ }
     pointer = event.pointerId
     strokeType = event.pointerType
+    temp = penButton(event) ? 'erase' : null
     if (event.pointerType === 'touch') hideRing()
+    else updateRing()
 
-    if (tool === 'erase') {
-      erasing = []
-      render()
-      eraseAt(event.clientX, event.clientY)
+    if ((temp || tool) === 'erase') {
+      startErasing(event.clientX, event.clientY)
       return
     }
 
@@ -904,7 +1076,9 @@
       sx: window.pageXOffset || 0,
       sy: window.pageYOffset || 0,
       sticky: !!measure(anchor, stamp).sticky,
-      pts: [[event.clientX, event.clientY]],
+      pts: [type === 'p' && event.pointerType === 'pen'
+        ? [event.clientX, event.clientY, thickness(event.pressure)]
+        : [event.clientX, event.clientY]],
       start: [event.clientX, event.clientY],
       holdAt: [event.clientX, event.clientY],
       line: !!(type === 'p' ? prefs.ps : prefs.hs) || !!event.shiftKey,
@@ -921,7 +1095,18 @@
     if (event.pointerId !== pointer) return
     var events = event.getCoalescedEvents ? event.getCoalescedEvents() : []
     if (!events.length) events = [event]
-    if (tool === 'erase') {
+    /* the side button pressed after the pen already touched */
+    if (cur && penButton(event)) {
+      var id = pointer
+      var type = strokeType
+      abortStroke()
+      pointer = id
+      strokeType = type
+      temp = 'erase'
+      updateRing()
+      startErasing(event.clientX, event.clientY)
+    }
+    if ((temp || tool) === 'erase') {
       events.forEach(function (e) { eraseAt(e.clientX, e.clientY) })
       return
     }
@@ -944,7 +1129,7 @@
         cur.pts = [cur.start, straightEnd(cur.start, point, cur.t)]
         return
       }
-      addPoint(point[0], point[1])
+      addPoint(point[0], point[1], e.pressure)
       if (dist(point, cur.holdAt) > HOLD_SLOP) {
         cur.holdAt = point
         armHold()
@@ -962,7 +1147,11 @@
     pointer = null
     try { surface.releasePointerCapture(event.pointerId) } catch (error) { /* ignore */ }
 
-    if (tool === 'erase') {
+    var erased = (temp || tool) === 'erase'
+    temp = null
+    updateRing()
+
+    if (erased) {
       if (erasing && erasing.length) {
         undoStack.push({ k: 'del', list: erasing })
         redoStack = []
@@ -975,9 +1164,18 @@
     if (!cur) return
     clearTimeout(cur.timer)
 
+    if (strokeType === 'pen' && cur.t === 'p' && !cur.snapped && !cur.line && scribbleErase()) {
+      cur = null
+      dropLive()
+      render()
+      save()
+      updateButtons()
+      return
+    }
+
     var points = cur.pts
     if (cur.snapped && cur.morphing) points = cur.snapped.target || points
-    if (points.length === 1) points = [points[0], [points[0][0], points[0][1]]]
+    if (points.length === 1) points = [points[0], points[0].slice()]
     var r = cur.rect
     var w = r.width || 1
     serial += 1
@@ -990,7 +1188,11 @@
       a: cur.a,
       g: cur.g,
       u: 1,
-      p: points.map(function (q) { return [round((q[0] - r.left) / w), round((q[1] - r.top) / w)] })
+      p: points.map(function (q) {
+        var point = [round((q[0] - r.left) / w), round((q[1] - r.top) / w)]
+        if (q.length > 2) point.push(q[2])
+        return point
+      })
     }
     if (cur.snapped) stroke.sh = cur.snapped.sh
     else if (cur.line) stroke.sh = 'l'
@@ -1008,6 +1210,7 @@
   function onCancel(event) {
     if (event.pointerId !== pointer) return
     pointer = null
+    temp = null
     if (cur) clearTimeout(cur.timer)
     cur = null
     dropLive()
@@ -1120,12 +1323,13 @@
     }
     erasing = null
     pointer = null
+    temp = null
   }
 
   /* ---------- the ring that shows the tip ---------- */
   function ringSize() {
-    if (tool === 'erase') return ERASE_R * 2
-    if (tool === 'pen') return Math.max(8, PEN_W[prefs.pz] + 5)
+    if ((temp || tool) === 'erase') return ERASE_R * 2
+    if ((temp || tool) === 'pen') return Math.max(8, PEN_W[prefs.pz] + 5)
     return HI_W[prefs.hz]
   }
 
@@ -1136,8 +1340,8 @@
     ring.style.height = size + 'px'
     ring.style.marginLeft = (-size / 2) + 'px'
     ring.style.marginTop = (-size / 2) + 'px'
-    ring.className = 'zp-draw-ring is-' + tool
-    var color = tool === 'pen' ? colorOf(prefs.pc) : (tool === 'hi' ? colorOf(prefs.hc) : '')
+    ring.className = 'zp-draw-ring is-' + (temp || tool)
+    var color = (temp || tool) === 'pen' ? colorOf(prefs.pc) : ((temp || tool) === 'hi' ? colorOf(prefs.hc) : '')
     ring.style.setProperty('--ring', color || 'var(--zp-muted)')
   }
 
@@ -1405,6 +1609,10 @@
     surface.addEventListener('pointercancel', penLifted)
     surface.addEventListener('touchstart', holdPage, { passive: false })
     surface.addEventListener('touchmove', holdPage, { passive: false })
+    surface.addEventListener('touchstart', gestureStart, { passive: true })
+    surface.addEventListener('touchmove', gestureMove, { passive: true })
+    surface.addEventListener('touchend', gestureEnd)
+    surface.addEventListener('touchcancel', gestureEnd)
     surface.addEventListener('pointerleave', hideRing)
     surface.addEventListener('contextmenu', function (event) { event.preventDefault() })
 
@@ -1457,6 +1665,8 @@
     pointer = null
     penDown = false
     tap = null
+    temp = null
+    fingers = null
     if (cur) clearTimeout(cur.timer)
     cur = null
     dropLive()

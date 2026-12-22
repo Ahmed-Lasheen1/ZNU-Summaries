@@ -23,12 +23,17 @@
    - A picture with labels carries one cover box per labelled structure, and each cover has data-q="N",
      the position of its question inside the station. The cover shows the number of that question.
    - Opening a question's answer removes only its own cover. Show answers removes them all.
-   - Tapping a cover (or pressing Enter or Space on it) opens the answer of its question. Pointing at a cover
+   - Tapping a cover (or pressing Enter or Space on it) opens the answer of its question. The page does not move:
+     the answer is already in view, on the picture under the cover. Pointing at a cover
      or at a question lights up the other one, so the student can see which belongs to which.
    - The number on a cover is the question's position among the questions shown, so it stays right
      when a mock shows only some of the questions. A cover whose question is not shown is removed.
    - A cover without data-q (older pages) keeps the old behaviour: it fades when all the answers are shown.
    Every question is worth one point. Marks written in the markup (data-marks, zp-st-marks, zp-sq-marks) are ignored.
+   Swipe (touch screens, Study only): swipe a station to the left for the next one and to the right for the previous one.
+   The buttons, the rail, the station list and the arrow keys still work. Swiping is off in a mock, while the page is
+   pinch-zoomed (so a finger can move around the zoomed picture), at the very edges of the screen (they belong to
+   the phone's own Back gesture) and with a stylus.
    Keyboard: left and right arrows change station, Space shows or hides all the answers, 1 to 9 show one answer.
    After a mouse or touch click on a question, a cover or a Got it / Missed it button, that element gives up keyboard
    focus, so Space goes back to showing or hiding all the answers instead of toggling the thing that was just tapped.
@@ -64,6 +69,8 @@
   var stations = []
   var lessonName = ''
   var mode = 'study'
+  var swipe = null
+  var swipedAt = 0
   var idx = 0
   var shown = null
   var plan = null
@@ -157,6 +164,7 @@
   /* ---------- the tab row ---------- */
   function syncTabs() {
     tabsEl.setAttribute('data-active', mode)
+    syncSwipe()
     ;[].forEach.call(tabsEl.querySelectorAll('.zp-tab'), function (tab) {
       var on = tab.getAttribute('data-act') === 'tab-' + mode
       tab.classList.toggle('is-on', on)
@@ -411,16 +419,12 @@
     setQ(li, !li.classList.contains('is-open'))
   }
 
-  /* tapping a cover opens the answer of its question, and brings that question into view if it is off screen */
+  /* tapping a cover opens the answer of its question. The page stays where it is: the label under the cover
+     is the answer, and the student is already looking at it */
   function openCover(cover) {
     var li = cover && cover._li
     if (!li || li.hidden || !li._hasAnswer || li._st.classList.contains('is-locked')) return
     if (!li.classList.contains('is-open')) setQ(li, true)
-    var rect = li.getBoundingClientRect()
-    var low = window.innerHeight - window.zpDock.height() - 12
-    if (rect.top < 8 || rect.bottom > low) {
-      try { li.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' }) } catch (error) { li.scrollIntoView() }
-    }
   }
 
   /* pointing at a question lights up its cover and the other way round (mouse and pen only, harmless on touch) */
@@ -938,10 +942,99 @@
     else if (act === 'next-station') nextStation()
   }
 
+  /* ---------- swipe between stations (Study only) ---------- */
+  var EDGE = 24          /* a touch that starts this close to the side of the screen is left to the phone */
+  var SLOP = 10          /* movement needed before deciding between a swipe and a scroll */
+
+  function zoomed() {
+    return !!(window.visualViewport && window.visualViewport.scale > 1.01)
+  }
+
+  /* the browser only hands sideways movement to the page while it is not zoomed in */
+  function syncSwipe() {
+    root.classList.toggle('zp-swipe', mode === 'study' && !zoomed())
+  }
+
+  /* puts a dragged station back in its place */
+  function release(animate) {
+    if (!swipe) return
+    var st = swipe.st
+    var moved = swipe.axis === 'x'
+    swipe = null
+    if (!moved) return
+    if (animate && !reduced()) {
+      st.classList.add('zp-st-back')
+      setTimeout(function () { st.classList.remove('zp-st-back') }, 260)
+    }
+    st.style.transform = ''
+  }
+
+  function onSwipeStart(event) {
+    if (event.touches.length !== 1) {
+      release(true)
+      return
+    }
+    var touch = event.touches[0]
+    swipe = null
+    if (mode !== 'study' || !shown || zoomed() || touch.touchType === 'stylus') return
+    if (touch.clientX < EDGE || touch.clientX > root.clientWidth - EDGE) return
+    if (event.target.closest && event.target.closest('input, select, textarea')) return
+    swipe = { st: shown, x: touch.clientX, y: touch.clientY, at: Date.now(), dx: 0, axis: '' }
+  }
+
+  function onSwipeMove(event) {
+    if (!swipe) return
+    if (event.touches.length !== 1) {
+      release(true)
+      return
+    }
+    var dx = event.touches[0].clientX - swipe.x
+    var dy = event.touches[0].clientY - swipe.y
+    if (!swipe.axis) {
+      if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return
+      /* mostly up or down: it is a scroll, leave it alone */
+      if (Math.abs(dx) < Math.abs(dy) * 1.5) {
+        swipe = null
+        return
+      }
+      swipe.axis = 'x'
+      /* the entrance animation would otherwise hold the card still */
+      swipe.st.classList.remove('zp-st-in-next', 'zp-st-in-prev', 'zp-st-back')
+    }
+    swipe.dx = dx
+    if (reduced()) return
+    /* the card follows the finger a little, and barely moves when there is no station that way */
+    var free = window.zpStation.can(dx < 0 ? 1 : -1)
+    var offset = Math.max(-70, Math.min(70, dx * (free ? 0.4 : 0.12)))
+    swipe.st.style.transform = 'translateX(' + offset + 'px)'
+  }
+
+  function onSwipeEnd() {
+    if (!swipe || swipe.axis !== 'x') {
+      swipe = null
+      return
+    }
+    swipedAt = Date.now()
+    var dx = swipe.dx
+    var distance = Math.abs(dx)
+    var dir = dx < 0 ? 1 : -1
+    var far = distance > Math.min(90, Math.max(56, root.clientWidth * 0.18))
+    var flick = distance > 34 && distance / Math.max(1, Date.now() - swipe.at) > 0.4
+    var go = (far || flick) && window.zpStation.can(dir)
+    release(!go)
+    if (go) window.zpStation.step(dir)
+  }
+
+  function onSwipeCancel() {
+    release(true)
+  }
+
   /* tapping anywhere on a question row shows or hides its answer; the buttons inside the answer do their own thing */
   function onPageClick(event) {
     var target = event.target
     if (!target || !target.closest) return
+    /* the end of a swipe is not a tap */
+    if (Date.now() - swipedAt < 300) return
     var cover = target.closest('.zp-cover.is-linked')
     if (cover) {
       openCover(cover)
@@ -1074,6 +1167,11 @@
     })
     wrap.addEventListener('click', onPageClick)
     wrap.addEventListener('keydown', onPageKey)
+    wrap.addEventListener('touchstart', onSwipeStart, { passive: true })
+    wrap.addEventListener('touchmove', onSwipeMove, { passive: true })
+    wrap.addEventListener('touchend', onSwipeEnd)
+    wrap.addEventListener('touchcancel', onSwipeCancel)
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', syncSwipe)
     wrap.addEventListener('mouseover', function (event) { hot(event.target, true) })
     wrap.addEventListener('mouseout', function (event) { hot(event.target, false) })
     document.addEventListener('keydown', onKey)

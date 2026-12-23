@@ -1069,6 +1069,10 @@
   var wheelSum = 0
   var wheelUsed = false
   var wheelTimer = null
+  var wheelDir = 0       /* the way the last change went */
+  var wheelAt = 0        /* when it happened */
+  var wheelPeak = 0      /* the fastest point of that swipe */
+  var wheelLow = 0       /* the slowest point since then */
 
   function onWheel(event) {
     /* ctrl with the wheel is a pinch zoom */
@@ -1082,12 +1086,28 @@
     wheelTimer = setTimeout(function () {
       wheelSum = 0
       wheelUsed = false
-    }, 220)
-    if (wheelUsed) return
-    wheelSum += event.deltaX * (event.deltaMode === 1 ? 16 : 1)
+    }, 110)
+    var move = event.deltaX * (event.deltaMode === 1 ? 16 : 1)
+    var speed = Math.abs(move)
+    if (wheelUsed) {
+      /* after the fingers lift, a trackpad keeps sending a fading tail. A new swipe shows up as the other direction,
+         or as speed climbing again once it had faded, so there is no need to wait for the tail to end */
+      if (speed > wheelPeak && wheelLow > wheelPeak * 0.5) wheelPeak = wheelLow = speed
+      var turned = move * wheelDir < 0 && speed > 8
+      var again = wheelLow < wheelPeak * 0.5 && speed > wheelLow * 2 && speed > wheelLow + 12
+      wheelLow = Math.min(wheelLow, speed)
+      if (Date.now() - wheelAt < 150 || !(turned || again)) return
+      wheelUsed = false
+      wheelSum = 0
+    }
+    wheelSum += move
     if (Math.abs(wheelSum) < 60) return
     wheelUsed = true
     var dir = wheelSum > 0 ? 1 : -1
+    wheelDir = dir
+    wheelAt = Date.now()
+    wheelPeak = wheelLow = speed
+    wheelSum = 0
     if (window.zpStation.can(dir)) window.zpStation.step(dir)
   }
 

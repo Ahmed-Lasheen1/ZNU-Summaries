@@ -1060,42 +1060,9 @@ html.zp-print-view .zp-station-media { position: static; }
 html.zp-print-view .zp-st-part { margin-bottom: 10px; }
 html.zp-print-view .zp-st-cont { border-top-width: 1px; }
 
-/* ---------- the PDF and the printed page: a compact study sheet ----------
+/* ---------- printing from the browser (Ctrl+P): a compact study sheet ----------
    Picture on the left, questions and answers on the right, so several stations share a page.
    The names on a picture stay readable, and each one is outlined and numbered to match its question. */
-html.zp-print-view .zp-station { display: flow-root; margin-bottom: 12px; padding: 12px 14px; box-shadow: none; }
-html.zp-print-view .zp-station-title { margin-bottom: 8px; }
-html.zp-print-view .zp-station-media { float: left; width: 46%; margin: 0; flex-direction: column; align-items: center; gap: 10px; }
-html.zp-print-view .zp-station-media + .zp-sq { margin-left: 49%; }
-html.zp-print-view .zp-sfig img { max-height: 260px; }
-html.zp-print-view main .zp-ospe .zp-station ol.zp-sq > li { margin-bottom: 6px; padding: 7px 9px; column-gap: 8px; }
-html.zp-print-view .zp-sq-text { font-size: 13px; }
-html.zp-print-view .zp-sq-answer { margin-top: 5px; padding: 5px 9px; font-size: 12.5px; }
-html.zp-print-view .zp-sq-answer::before { display: none; }
-
-html.zp-print-view .zp-cover[data-q] {
-  display: block !important;
-  visibility: visible !important;
-  opacity: 1 !important;
-  transform: none !important;
-  min-width: 0;
-  min-height: 0;
-  border: 1.5px solid var(--zp-accent);
-  background: transparent;
-}
-html.zp-print-view .zp-cover[data-q]::after {
-  content: attr(data-q);
-  inset: auto;
-  left: -9px;
-  top: -9px;
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  background: var(--zp-accent);
-  color: #ffffff;
-  font-size: 10px;
-}
-
 @media print {
   .zp-station { display: flow-root !important; margin-bottom: 12px; padding: 12px 14px; }
   .zp-station-media { float: left; width: 46%; margin: 0; flex-direction: column; align-items: center; }
@@ -1128,3 +1095,90 @@ html.zp-print-view .zp-cover[data-q]::after {
     font-size: 10px;
   }
 }
+
+/* ---------- the PDF: landscape slides, question then answer (built by print/pdf.js) ---------- */
+html.zp-print-view .zp-sheet.zp-slide {
+  width: 1280px;
+  height: 719px;
+  padding: 34px 40px 40px;
+  display: flex;
+  flex-direction: column;
+}
+html.zp-print-view .zp-slide--title { justify-content: center; align-items: center; }
+html.zp-print-view .zp-slide--title #zp-lesson { font-size: 56px; }
+html.zp-print-view .zp-slide--title #zp-module { font-size: 18px; }
+html.zp-print-view .zp-slide--title #zp-subject { font-size: 22px; }
+.zp-sl-brand { margin-top: 30px; font-weight: 800; font-size: 30px; color: #b4bdcb; }
+.zp-sl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 3px solid var(--zp-accent);
+  font-weight: 800;
+  font-size: 30px;
+  line-height: 1.2;
+}
+.zp-sl-kind { font-size: 17px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--zp-muted); }
+.zp-slide--a .zp-sl-kind { color: var(--zp-clin); }
+.zp-sl-body { display: flex; gap: 32px; height: 590px; margin-top: 16px; }
+.zp-sl-text { flex: 0 0 500px; height: 590px; overflow: hidden; }
+.zp-slide--wide .zp-sl-text { flex-basis: 100%; }
+.zp-sl-media { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+.zp-sl-media .zp-sfig img { max-width: 100%; width: auto; height: auto; }
+.zp-sl-row { display: flex; gap: 14px; margin-bottom: 16px; font-size: 22px; line-height: 1.4; }
+.zp-sl-num {
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--zp-accent);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 16px;
+  line-height: 34px;
+  text-align: center;
+}
+.zp-sl-content { flex: 1 1 auto; min-width: 0; }
+.zp-sl-question { font-weight: 600; }
+.zp-sl-answer { margin-top: 6px; padding: 8px 14px; border-left: 5px solid var(--zp-clin); border-radius: 8px; background: var(--zp-clin-soft); font-size: 20px; }
+.zp-sl-answer p, .zp-sl-answer ul { margin: 0; font-size: inherit; }
+.zp-sl-answer img { display: block; max-width: 100%; max-height: 160px; margin-top: 6px; }
+.zp-slide--small .zp-sl-row { font-size: 18px; margin-bottom: 10px; }
+.zp-slide--small .zp-sl-answer, .zp-slide--small .zp-sl-answer li { font-size: 16px; }
+.zp-slide--tiny .zp-sl-row { font-size: 14px; margin-bottom: 7px; }
+.zp-slide--tiny .zp-sl-answer, .zp-slide--tiny .zp-sl-answer li { font-size: 13px; }
+
+/* the covers: solid on the question slide, an outline once the name is revealed */
+html.zp-print-view .zp-slide .zp-cover {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  min-width: 0;
+  min-height: 0;
+  border: 2px solid var(--zp-accent);
+  background: #ffffff !important;
+}
+html.zp-print-view .zp-slide .zp-cover::after {
+  content: "?";
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--zp-accent);
+}
+html.zp-print-view .zp-slide .zp-cover[data-q]::after { content: attr(data-q); }
+html.zp-print-view .zp-slide .zp-cover.is-shown { background: transparent !important; }
+html.zp-print-view .zp-slide .zp-cover.is-shown::after {
+  inset: auto;
+  left: -12px;
+  top: -12px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--zp-accent);
+  color: #ffffff;
+  font-size: 12px;
+}
+html.zp-print-view .zp-slide .zp-cover.is-shown:not([data-q]) { display: none !important; }

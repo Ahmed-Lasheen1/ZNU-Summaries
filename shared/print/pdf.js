@@ -5,10 +5,9 @@
    Android, Mac and computers: the file downloads directly.
    The pages carry their own numbers and have no margin, so the browser adds no header or footer.
    The PDF is always a clean version: the student's own notes (pen and highlighter) are not in it.
-   A station page (.zp-ospe) is split so that each station is one part that is never cut across two pages.
-   A station that is taller than one page is continued on the next page: its picture and title stay on the
-   first page, and its questions follow one by one (the numbers carry on), so nothing is ever cut off or shrunk
-   until it cannot be read.
+   A station page (.zp-ospe) is laid out as landscape 16:9 slides instead: a title slide, then for every station
+   a question slide (names on the picture covered) followed by its answer slide, with the picture on the right.
+   A station with too many questions for one slide carries on over more question and answer slides.
    If the PDF cannot be built, the bar says why, and tapping Download PDF tries again. */
 (function () {
   var root = document.documentElement
@@ -72,12 +71,6 @@
     var children = main ? [].slice.call(main.children) : []
 
     children.forEach(function (child) {
-      if (child.classList.contains('zp-ospe')) {
-        /* a station page: one unit per station */
-        ;[].slice.call(child.children).forEach(function (station) { units.push({ nodes: [station] }) })
-        return
-      }
-
       if (!child.classList.contains('zp-section')) {
         units.push({ nodes: [child] })
         return
@@ -119,41 +112,6 @@
     return wrapper
   }
 
-  /* a station that is taller than a page is cut into pieces that can sit on separate pages:
-     the first piece holds the title and the pictures, then one piece per question.
-     Every piece is dressed like the station, and the question numbers carry on across pieces. */
-  function stationPart(station, continued) {
-    var part = document.createElement('article')
-    part.className = station.className + ' zp-st-part' + (continued ? ' zp-st-cont' : '')
-    return part
-  }
-
-  function splitStation(station) {
-    var list = station.querySelector('ol.zp-sq')
-    if (!list) return null
-    var items = [].slice.call(list.children).filter(function (node) { return node.tagName === 'LI' })
-    if (!items.length) return null
-
-    var parts = []
-    var others = [].slice.call(station.children).filter(function (node) { return node !== list })
-    if (others.length) {
-      var head = stationPart(station, false)
-      others.forEach(function (node) { head.appendChild(node) })
-      parts.push(head)
-    }
-
-    items.forEach(function (li, index) {
-      var part = stationPart(station, parts.length > 0)
-      var ol = document.createElement('ol')
-      ol.className = list.className
-      ol.style.counterReset = 'zp-li ' + index
-      ol.appendChild(li)
-      part.appendChild(ol)
-      parts.push(part)
-    })
-    return parts
-  }
-
   function paginate(units) {
     var sheets = document.createElement('div')
     sheets.className = 'zp-sheets'
@@ -171,9 +129,8 @@
 
     newPage()
 
-    /* puts one element on the current page, or on a fresh page when it does not fit;
-       a station that is still too tall for a whole page is split into pieces and the pieces are placed instead */
-    function place(element, canSplit) {
+    /* puts one element on the current page, or on a fresh page when it does not fit */
+    function place(element) {
       pageMain.appendChild(element)
 
       if (pageMain.scrollHeight > CAPACITY && pageMain.children.length > 1) {
@@ -182,22 +139,13 @@
       }
 
       if (pageMain.scrollHeight > CAPACITY) {
-        if (canSplit && element.classList.contains('zp-station')) {
-          var parts = splitStation(element)
-          if (parts && parts.length > 1) {
-            pageMain.removeChild(element)
-            parts.forEach(function (part) { place(part, false) })
-            return
-          }
-        }
-
         /* a single part taller than a page is scaled down to fit */
         var factor = Math.max(0.55, (CAPACITY - 4) / pageMain.scrollHeight)
         element.style.zoom = String(factor)
       }
     }
 
-    units.forEach(function (unit) { place(wrap(unit), true) })
+    units.forEach(function (unit) { place(wrap(unit)) })
 
     var pages = sheets.querySelectorAll('.zp-sheet')
     for (var i = 0; i < pages.length; i++) {
@@ -206,6 +154,116 @@
       number.textContent = String(i + 1)
       pages[i].appendChild(number)
     }
+    return pages.length
+  }
+
+  /* ---------- station pages: landscape slides ---------- */
+  function element(tag, className, parent) {
+    var node = document.createElement(tag)
+    if (className) node.className = className
+    if (parent) parent.appendChild(node)
+    return node
+  }
+
+  /* one slide: text on the left, the pictures on the right */
+  function stationSlide(sheets, station, items, answers) {
+    var slide = element('div', 'zp-sheet zp-slide ' + (answers ? 'zp-slide--a' : 'zp-slide--q'), sheets)
+    var head = element('div', 'zp-sl-head', slide)
+    var name = station.querySelector('.zp-st-name')
+    element('span', 'zp-sl-name', head).textContent = name ? name.textContent : 'Station'
+    element('span', 'zp-sl-kind', head).textContent = answers ? 'Answers' : 'Questions'
+
+    var body = element('div', 'zp-sl-body', slide)
+    var text = element('div', 'zp-sl-text', body)
+    var numbers = items.map(function (item) { return item.n })
+
+    items.forEach(function (item) {
+      var row = element('div', 'zp-sl-row', text)
+      element('span', 'zp-sl-num', row).textContent = String(item.n)
+      var content = element('div', 'zp-sl-content', row)
+      var question = item.li.querySelector('.zp-sq-text')
+      if (question) element('div', 'zp-sl-question', content).innerHTML = question.innerHTML
+      var answer = item.li.querySelector('.zp-sq-answer')
+      if (answers && answer) element('div', 'zp-sl-answer', content).innerHTML = answer.innerHTML
+    })
+
+    var media = station.querySelector('.zp-station-media')
+    if (media) {
+      var pictures = media.cloneNode(true)
+      pictures.className = 'zp-sl-media'
+      body.appendChild(pictures)
+      var figures = pictures.querySelectorAll('.zp-sfig')
+      var height = Math.floor((590 - 12 * (figures.length - 1)) / Math.max(1, figures.length))
+      ;[].forEach.call(pictures.querySelectorAll('.zp-sfig img'), function (img) { img.style.maxHeight = height + 'px' })
+      /* the answer slide uncovers the names it answers; the other names stay covered */
+      ;[].forEach.call(pictures.querySelectorAll('.zp-cover'), function (cover) {
+        var n = parseInt(cover.getAttribute('data-q'), 10)
+        if (answers && (!n || numbers.indexOf(n) > -1)) cover.classList.add('is-shown')
+      })
+    } else {
+      slide.classList.add('zp-slide--wide')
+    }
+    return slide
+  }
+
+  function fits(slide) {
+    var text = slide.querySelector('.zp-sl-text')
+    return text.scrollHeight <= text.clientHeight + 1
+  }
+
+  /* text that does not fit gets smaller, in two steps */
+  function shrink(slide) {
+    if (!fits(slide)) slide.classList.add('zp-slide--small')
+    if (!fits(slide)) slide.classList.add('zp-slide--tiny')
+  }
+
+  /* how many questions go on one slide: as many as fit with their answers, at normal or small text */
+  function chunks(sheets, station, items) {
+    var groups = []
+    var group = []
+    items.forEach(function (item) {
+      var trial = stationSlide(sheets, station, group.concat([item]), true)
+      trial.classList.add('zp-slide--small')
+      if (!fits(trial) && group.length) {
+        groups.push(group)
+        group = [item]
+      } else {
+        group.push(item)
+      }
+      sheets.removeChild(trial)
+    })
+    groups.push(group)
+    return groups
+  }
+
+  function makeSlides() {
+    root.classList.add('zp-slides')
+    var style = document.createElement('style')
+    style.textContent = '@page { size: 338.67mm 190.5mm; margin: 0; }'
+    document.head.appendChild(style)
+    var meta = document.querySelector('meta[name="viewport"]')
+    if (meta) meta.setAttribute('content', 'width=1280')
+
+    var sheets = element('div', 'zp-sheets', document.body)
+
+    var title = element('div', 'zp-sheet zp-slide zp-slide--title', sheets)
+    var header = document.querySelector('.zp-meta')
+    if (header) title.appendChild(header)
+    element('div', 'zp-sl-brand', title).textContent = 'ZNU PULSE'
+
+    ;[].forEach.call(document.querySelectorAll('.zp-ospe .zp-station'), function (station) {
+      var items = [].map.call(station.querySelectorAll('.zp-sq > li'), function (li, i) { return { li: li, n: i + 1 } })
+      chunks(sheets, station, items).forEach(function (group) {
+        shrink(stationSlide(sheets, station, group, false))
+        shrink(stationSlide(sheets, station, group, true))
+      })
+    })
+
+    var pages = sheets.querySelectorAll('.zp-slide')
+    for (var i = 1; i < pages.length; i++) element('div', 'zp-sheet-num', pages[i]).textContent = String(i + 1)
+
+    var footer = document.querySelector('footer.zp-footer')
+    if (footer) footer.parentNode.removeChild(footer)
     return pages.length
   }
 
@@ -293,7 +351,10 @@
     pdfName = pdfFileName()
 
     loadLibraries().then(function () {
-      var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true })
+      var slides = root.classList.contains('zp-slides')
+      var size = slides ? [338.67, 190.5] : [210, 296]
+      var shape = slides ? 'landscape' : 'portrait'
+      var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: slides ? size : 'a4', orientation: shape, compress: true })
       var sheets = [].slice.call(document.querySelectorAll('.zp-sheet'))
 
       /* one page at a time, so a phone does not run out of memory */
@@ -306,8 +367,8 @@
             logging: false,
             onclone: sanitizeColors
           }).then(function (canvas) {
-            if (index > 0) pdf.addPage()
-            pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 296)
+            if (index > 0) pdf.addPage(slides ? size : 'a4', shape)
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, size[0], size[1])
 
             /* free the picture's memory, or iPhone may turn later pages blank */
             canvas.width = 0
@@ -390,7 +451,8 @@
     bar.className = 'zp-pdf-bar'
 
     status = document.createElement('span')
-    status.textContent = pageCount + (pageCount === 1 ? ' page' : ' pages') + ' ready.'
+    var unit = root.classList.contains('zp-slides') ? 'slide' : 'page'
+    status.textContent = pageCount + ' ' + unit + (pageCount === 1 ? '' : 's') + ' ready.'
 
     button = document.createElement('button')
     button.type = 'button'
@@ -415,9 +477,8 @@
       var checks = document.querySelectorAll('details.zp-recall')
       for (var i = 0; i < checks.length; i++) checks[i].open = true
 
-      var units = collectUnits()
       var main = document.querySelector('main')
-      var pageCount = paginate(units)
+      var pageCount = document.querySelector('.zp-ospe .zp-station') ? makeSlides() : paginate(collectUnits())
       if (main && main.parentNode) main.parentNode.removeChild(main)
       addBar(pageCount)
     })

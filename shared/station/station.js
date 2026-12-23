@@ -30,6 +30,8 @@
      when a mock shows only some of the questions. A cover whose question is not shown is removed.
    - A cover without data-q (older pages) keeps the old behaviour: it fades when all the answers are shown.
    Every question is worth one point. Marks written in the markup (data-marks, zp-st-marks, zp-sq-marks) are ignored.
+   Mouse and trackpad (Study only): drag a station sideways with the mouse, or swipe sideways with two fingers on a
+   trackpad. One gesture moves one station. Answer text is left alone, so it can still be selected.
    Swipe (touch screens, Study only): swipe a station to the left for the next one and to the right for the previous one.
    The buttons, the rail, the station list and the arrow keys still work. Swiping is off in a mock, while the page is
    pinch-zoomed (so a finger can move around the zoomed picture), at the very edges of the screen (they belong to
@@ -961,6 +963,7 @@
     var st = swipe.st
     var moved = swipe.axis === 'x'
     swipe = null
+    root.classList.remove('zp-st-dragging')
     if (!moved) return
     if (animate && !reduced()) {
       st.classList.add('zp-st-back')
@@ -988,8 +991,12 @@
       release(true)
       return
     }
-    var dx = event.touches[0].clientX - swipe.x
-    var dy = event.touches[0].clientY - swipe.y
+    drag(event.touches[0].clientX, event.touches[0].clientY)
+  }
+
+  function drag(x, y) {
+    var dx = x - swipe.x
+    var dy = y - swipe.y
     if (!swipe.axis) {
       if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return
       /* mostly up or down: it is a scroll, leave it alone */
@@ -1027,6 +1034,61 @@
 
   function onSwipeCancel() {
     release(true)
+  }
+
+  /* ---------- mouse drag ---------- */
+  function onMouseStart(event) {
+    if (event.pointerType !== 'mouse' || event.button !== 0 || mode !== 'study' || !shown) return
+    /* answer text stays selectable */
+    if (event.target.closest && event.target.closest('input, select, textarea, a, .zp-sq-answer')) return
+    swipe = { st: shown, x: event.clientX, y: event.clientY, at: Date.now(), dx: 0, axis: '', mouse: true }
+  }
+
+  function onMouseMove(event) {
+    if (!swipe || !swipe.mouse) return
+    /* the button was let go outside the window */
+    if (!(event.buttons & 1)) {
+      release(true)
+      return
+    }
+    drag(event.clientX, event.clientY)
+    if (swipe && swipe.axis === 'x') {
+      root.classList.add('zp-st-dragging')
+      if (window.getSelection) window.getSelection().removeAllRanges()
+    }
+  }
+
+  function onMouseEnd(event) {
+    if (!swipe || !swipe.mouse) return
+    root.classList.remove('zp-st-dragging')
+    if (event.type === 'pointercancel') release(true)
+    else onSwipeEnd()
+  }
+
+  /* ---------- two-finger trackpad swipe ---------- */
+  var wheelSum = 0
+  var wheelUsed = false
+  var wheelTimer = null
+
+  function onWheel(event) {
+    /* ctrl with the wheel is a pinch zoom */
+    if (mode !== 'study' || !shown || event.ctrlKey || zoomed()) return
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY) * 1.5) return
+    /* a gesture that already changed the station is followed to its end, wherever the pointer is now */
+    if (!wheelUsed && !wrap.contains(event.target)) return
+    /* stops the browser from treating it as Back or Forward */
+    event.preventDefault()
+    clearTimeout(wheelTimer)
+    wheelTimer = setTimeout(function () {
+      wheelSum = 0
+      wheelUsed = false
+    }, 220)
+    if (wheelUsed) return
+    wheelSum += event.deltaX * (event.deltaMode === 1 ? 16 : 1)
+    if (Math.abs(wheelSum) < 60) return
+    wheelUsed = true
+    var dir = wheelSum > 0 ? 1 : -1
+    if (window.zpStation.can(dir)) window.zpStation.step(dir)
   }
 
   /* tapping anywhere on a question row shows or hides its answer; the buttons inside the answer do their own thing */
@@ -1171,6 +1233,13 @@
     wrap.addEventListener('touchmove', onSwipeMove, { passive: true })
     wrap.addEventListener('touchend', onSwipeEnd)
     wrap.addEventListener('touchcancel', onSwipeCancel)
+    wrap.addEventListener('pointerdown', onMouseStart)
+    window.addEventListener('pointermove', onMouseMove)
+    window.addEventListener('pointerup', onMouseEnd)
+    window.addEventListener('pointercancel', onMouseEnd)
+    window.addEventListener('wheel', onWheel, { passive: false })
+    /* dragging a picture must move the station, not the picture */
+    wrap.addEventListener('dragstart', function (event) { event.preventDefault() })
     if (window.visualViewport) window.visualViewport.addEventListener('resize', syncSwipe)
     wrap.addEventListener('mouseover', function (event) { hot(event.target, true) })
     wrap.addEventListener('mouseout', function (event) { hot(event.target, false) })

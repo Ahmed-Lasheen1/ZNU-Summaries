@@ -90,7 +90,7 @@
   .zp-station[hidden],
   .zp-sq > li[hidden] { display: block !important; }
   .zp-sq-answer { display: block !important; }
-  .zp-sq-tick, .zp-cover { display: none !important; }
+  .zp-sq-tick, .zp-cover:not([data-q]) { display: none !important; }
 
   /* keep parts together across pages */
   .zp-box, .zp-compare-card, .zp-flip, .zp-recall, .zp-flow > li, .zp-chain, .zp-cycle, .zp-glance,

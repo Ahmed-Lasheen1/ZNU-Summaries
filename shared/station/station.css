@@ -1059,3 +1059,72 @@ html.zp-print-view .zp-station-media { position: static; }
    Every piece is a card of its own, the later pieces carry no title or picture. */
 html.zp-print-view .zp-st-part { margin-bottom: 10px; }
 html.zp-print-view .zp-st-cont { border-top-width: 1px; }
+
+/* ---------- the PDF and the printed page: a compact study sheet ----------
+   Picture on the left, questions and answers on the right, so several stations share a page.
+   The names on a picture stay readable, and each one is outlined and numbered to match its question. */
+html.zp-print-view .zp-station { display: flow-root; margin-bottom: 12px; padding: 12px 14px; box-shadow: none; }
+html.zp-print-view .zp-station-title { margin-bottom: 8px; }
+html.zp-print-view .zp-station-media { float: left; width: 46%; margin: 0; flex-direction: column; align-items: center; gap: 10px; }
+html.zp-print-view .zp-station-media + .zp-sq { margin-left: 49%; }
+html.zp-print-view .zp-sfig img { max-height: 260px; }
+html.zp-print-view main .zp-ospe .zp-station ol.zp-sq > li { margin-bottom: 6px; padding: 7px 9px; column-gap: 8px; }
+html.zp-print-view .zp-sq-text { font-size: 13px; }
+html.zp-print-view .zp-sq-answer { margin-top: 5px; padding: 5px 9px; font-size: 12.5px; }
+html.zp-print-view .zp-sq-answer::before { display: none; }
+
+html.zp-print-view .zp-cover[data-q] {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: none !important;
+  min-width: 0;
+  min-height: 0;
+  border: 1.5px solid var(--zp-accent);
+  background: transparent;
+}
+html.zp-print-view .zp-cover[data-q]::after {
+  content: attr(data-q);
+  inset: auto;
+  left: -9px;
+  top: -9px;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--zp-accent);
+  color: #ffffff;
+  font-size: 10px;
+}
+
+@media print {
+  .zp-station { display: flow-root !important; margin-bottom: 12px; padding: 12px 14px; }
+  .zp-station-media { float: left; width: 46%; margin: 0; flex-direction: column; align-items: center; }
+  .zp-station-media + .zp-sq { margin-left: 49%; }
+  .zp-sfig img { max-height: 260px; }
+  .zp-sq-text { font-size: 13px; }
+  .zp-sq-answer { font-size: 12.5px; }
+  html .zp-cover[data-q] {
+    display: block !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    transform: none !important;
+    min-width: 0;
+    min-height: 0;
+    border: 1.5px solid var(--zp-accent);
+    background: transparent !important;
+  }
+  html .zp-cover[data-q]::after {
+    content: attr(data-q);
+    inset: auto;
+    left: -9px;
+    top: -9px;
+    width: 17px;
+    height: 17px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--zp-accent);
+    color: #ffffff;
+    font-size: 10px;
+  }
+}

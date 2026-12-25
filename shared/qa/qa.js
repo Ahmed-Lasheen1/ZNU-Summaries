@@ -1,8 +1,8 @@
 /* QA: makes the written-questions page work (see qa/qa.css for the markup).
    - Each question is a card that opens smoothly to show its answer.
    - Under each answer the student rates themselves: Knew it, Not sure or Didn't know (remembered on this device).
-   - A search and filter bar at the top: search by keyword, show only the questions in one rating, expand or collapse all.
-     It slides away while scrolling down and returns when scrolling up.
+   - A search and filter bar: search by keyword, show only the questions in one rating, expand or collapse all.
+     It sits after the at-a-glance card and scrolls with the page.
    - Each lesson shows how many of its questions are rated, and finishing every question celebrates.
    - While the Listen player reads an answer, its card opens by itself.
    - After a mouse or touch click, the question gives up keyboard focus, so Space scrolls the page instead of closing the card.
@@ -25,8 +25,6 @@
   var bar = null
   var parts = {}
   var searchTimer = null
-  var lastY = 0
-  var waiting = false
 
   /* ---------- storage ---------- */
   function load() {
@@ -155,27 +153,6 @@
     })
   }
 
-  /* ---------- the bar slides away when scrolling down and returns when scrolling up ---------- */
-  function onScroll() {
-    if (waiting) return
-    waiting = true
-    window.requestAnimationFrame(function () {
-      waiting = false
-      var y = window.pageYOffset || 0
-      var delta = y - lastY
-      if (y < 120 || delta < -6 || document.activeElement === parts.search) bar.classList.remove('is-hidden')
-      else if (delta > 6) bar.classList.add('is-hidden')
-      lastY = y
-    })
-  }
-
-  /* the bar is fixed at the top of the screen, so the page keeps room for it above the lesson title */
-  function reserveRoom() {
-    if (!bar) return
-    var top = parseFloat(window.getComputedStyle(bar).top) || 0
-    root.style.setProperty('--zp-qa-pad', Math.ceil(top + bar.offsetHeight + 14) + 'px')
-  }
-
   /* ---------- building the bar and the cards ---------- */
   function buildBar(first) {
     bar = document.createElement('div')
@@ -195,7 +172,7 @@
         '<button type="button" class="zp-qa-chip" data-filter="k">Knew it <b>0</b></button>' +
       '</div>' +
       '<div class="zp-qa-meter" aria-hidden="true"><span></span></div>'
-    document.body.appendChild(bar)
+    first.parentNode.insertBefore(bar, first)
 
     var none = document.createElement('div')
     none.className = 'zp-qa-none'
@@ -348,13 +325,6 @@
     cards.forEach(paint)
     setFilter('all')
     counts()
-    reserveRoom()
-    window.addEventListener('resize', reserveRoom)
-    window.addEventListener('load', reserveRoom)
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(reserveRoom)
-
-    window.addEventListener('scroll', onScroll, { passive: true })
-
     /* when the Listen player reaches an answer, open its card */
     var main = document.querySelector('main')
     if (main && window.MutationObserver) {

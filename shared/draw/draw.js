@@ -267,6 +267,8 @@
 
   function collect(el, all, pick) {
     var c = el.classList
+    /* the search bar is a control, not lesson text: no ink is tied to it */
+    if (c.contains('zp-qa-bar') || c.contains('zp-qa-none')) return
     if (c.contains('zp-section') || c.contains('zp-qa-list')) {
       ;[].forEach.call(el.children, function (child) { collect(child, all, pick) })
       return

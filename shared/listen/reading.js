@@ -31,7 +31,7 @@
   var SKIP = [
     '.zp-done-btn', '.zp-recall-progress', '.zp-source', '.zp-lesson-illustration', '.zp-toast',
     '.zp-confetti', '.zp-zoom', '.zp-here', '.zp-listen', '.zp-tools', '.zp-progress', '.zp-footer',
-    '.zp-pdf-bar', '.zp-dock', '.zp-qa-rate', '.zp-qa-src', '.zp-sq-tick', '.zp-qa-bar', '.zp-qa-count', '.zp-qa-none', '.zp-ink', '.zp-ink-host', '.zp-draw-surface', '.zp-draw-bar', '.zp-resume', '.zp-ospe-ui', '.zp-ospe-foot',
+    '.zp-pdf-bar', '.zp-dock', '.zp-qa-rate', '.zp-qa-src', '.zp-qa-keys', '.zp-sq-tick', '.zp-qa-bar', '.zp-qa-count', '.zp-qa-none', '.zp-ink', '.zp-ink-host', '.zp-draw-surface', '.zp-draw-bar', '.zp-resume', '.zp-ospe-ui', '.zp-ospe-foot',
     'script', 'style', 'noscript', 'svg', 'template', '[hidden]', '[data-zp-listen="skip"]'
   ].join(', ')
 

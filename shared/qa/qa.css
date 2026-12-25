@@ -11,7 +11,6 @@
        <p class="zp-qa-core">One-line core answer with <strong class="zp-term">key terms</strong>.</p>
        <ul><li>Point</li></ul>
        <figure class="zp-figure"><img src="data:image/webp;base64,..." alt="..." width="900" height="600"><figcaption>Name of the picture</figcaption></figure>
-       <p class="zp-qa-keys"><span>Key words</span> word, word, word</p>
        <p class="zp-qa-src">Source: page 192</p>
      </div></div></div>
    </article>
@@ -35,6 +34,11 @@
   overflow: hidden;
   transition: border-color 260ms ease, box-shadow 260ms ease, background-color 260ms ease;
 }
+
+/* each card takes its own colour in turn; a rating colour always wins */
+.zp-qa:where(:nth-of-type(4n+2)) { --q: var(--zp-clin); --q-soft: var(--zp-clin-soft); }
+.zp-qa:where(:nth-of-type(4n+3)) { --q: var(--zp-hy); --q-soft: var(--zp-hy-soft); }
+.zp-qa:where(:nth-of-type(4n)) { --q: var(--zp-vio); --q-soft: var(--zp-vio-soft); }
 
 .zp-qa.r-k { --q: var(--zp-clin); --q-soft: var(--zp-clin-soft); }
 .zp-qa.r-s { --q: var(--zp-hy); --q-soft: var(--zp-hy-soft); }
@@ -222,27 +226,8 @@ html.zp-qa-on .zp-qa-panel {
   line-height: 1.55;
 }
 
-.zp-qa-keys {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin: var(--zp-space-1) 0;
-  padding: 8px 12px;
-  border-radius: var(--zp-radius-md);
-  background: var(--q-soft);
-  font-weight: 600;
-  font-size: 13.5px;
-  line-height: 1.5;
-}
-
-.zp-qa-keys > span {
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--q);
-}
+/* key words are no longer shown: this also hides them on pages made earlier */
+.zp-qa-keys { display: none; }
 
 .zp-qa-src {
   display: flex;
@@ -265,6 +250,47 @@ html.zp-qa-on .zp-qa-panel {
   -webkit-mask: var(--zp-ic-book) center / contain no-repeat;
   mask: var(--zp-ic-book) center / contain no-repeat;
 }
+
+/* ---------- the points of an answer: one tinted block each, easy to picture ---------- */
+.zp-qa-body { --sec: var(--q); --sec-soft: var(--q-soft); }
+
+main .zp-qa .zp-qa-body > ul,
+main .zp-qa .zp-qa-body > ol { display: grid; gap: 8px; margin: 12px 0; padding: 0; }
+
+main .zp-qa .zp-qa-body > ul > li,
+main .zp-qa .zp-qa-body > ol > li {
+  margin: 0;
+  padding: 10px 14px 10px 44px;
+  border-radius: var(--zp-radius-md);
+  background: var(--q-soft);
+  line-height: 1.5;
+}
+
+main .zp-qa .zp-qa-body > ul > li::before { left: 19px; top: 1.3em; }
+main .zp-qa .zp-qa-body > ol > li::before {
+  left: 12px;
+  top: 12px;
+  width: 22px;
+  height: 22px;
+  background: var(--q);
+  color: var(--zp-bg);
+}
+
+/* short points side by side: <ol class="zp-tiles"><li><strong>Point</strong> <span>few words</span></li></ol> */
+main .zp-qa .zp-qa-body > .zp-tiles { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+main .zp-qa .zp-qa-body > .zp-tiles > li { padding: 38px 10px 12px; text-align: center; }
+main .zp-qa .zp-qa-body > ul.zp-tiles > li::before { left: calc(50% - 4px); top: 18px; }
+main .zp-qa .zp-qa-body > ol.zp-tiles > li::before { left: calc(50% - 11px); top: 9px; }
+.zp-tiles > li > strong { display: block; color: var(--q); font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.zp-tiles > li > span { display: block; margin-top: 2px; font-size: 13px; color: var(--zp-muted); }
+
+/* how many points to remember, under the question (filled in by qa.js) */
+.zp-qa { display: flex; flex-direction: column; }
+.zp-qa-pts { order: 1; align-self: flex-start; margin: -6px 0 12px 58px; padding: 3px 10px; border-radius: var(--zp-radius-pill); background: var(--q-soft); color: var(--q); font-weight: 800; font-size: 11.5px; line-height: 1.4; }
+.zp-qa-pts::after { content: attr(data-label); }
+.zp-qa-panel { order: 2; }
+.zp-qa.is-open > .zp-qa-q { padding-bottom: 16px; }
+.zp-qa.is-open > .zp-qa-pts { margin-top: 10px; margin-bottom: 0; }
 
 /* ---------- the self-rating under each answer ---------- */
 .zp-qa-rate {

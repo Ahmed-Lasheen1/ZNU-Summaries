@@ -289,22 +289,7 @@
     })
     body.appendChild(row)
     card._rate = row
-    addPointCount(card, body)
     return true
-  }
-
-  /* "5 points": counted from the answer itself. Tables and trees get no count. The label is drawn by the
-     stylesheet, so search, ratings, drawings and Listen are not affected. */
-  function addPointCount(card, body) {
-    if (body.querySelector('table, .zp-tree')) return
-    var count = [].filter.call(body.querySelectorAll('li, .zp-chain-node, .zp-map-row, .zp-effect-step'), function (item) {
-      return !item.parentNode.closest('li')   /* points inside a point are not counted again */
-    }).length
-    if (count < 2) return
-    var label = document.createElement('span')
-    label.className = 'zp-qa-pts'
-    label.setAttribute('data-label', count + ' points')
-    card.appendChild(label)
   }
 
   function init() {

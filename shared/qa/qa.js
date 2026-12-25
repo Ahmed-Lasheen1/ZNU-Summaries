@@ -270,10 +270,10 @@
     return true
   }
 
-  /* "5 points": counted from the answer itself (tables and trees get no count) and drawn by the stylesheet */
+  /* "5 points": counted from the answer itself (no count for tables, trees or arrow diagrams) and drawn by the stylesheet */
   function addPointCount(body) {
-    if (body.querySelector('table, .zp-tree')) return
-    var count = [].filter.call(body.querySelectorAll('li, .zp-chain-node, .zp-map-row, .zp-effect-step'), function (item) {
+    if (body.querySelector('table, .zp-tree, .zp-chain, .zp-effect, .zp-flow, .zp-cycle')) return
+    var count = [].filter.call(body.querySelectorAll('li, .zp-map-row'), function (item) {
       return !item.parentNode.closest('li')   /* points inside a point are not counted again */
     }).length
     if (count > 1) body.setAttribute('data-points', count + ' points')

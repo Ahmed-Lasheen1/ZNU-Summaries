@@ -284,6 +284,9 @@ main .zp-qa .zp-qa-body > ol.zp-tiles > li::before { left: calc(50% - 11px); top
 .zp-tiles > li > strong { display: block; color: var(--q); font-size: 15.5px; line-height: 1.35; overflow-wrap: anywhere; }
 .zp-tiles > li > span { display: block; margin-top: 2px; font-size: 13px; color: var(--zp-muted); }
 
+/* how many points to remember, at the top of the opened answer (the number is filled in by qa.js) */
+.zp-qa-body[data-points]::before { content: attr(data-points); display: inline-block; margin-top: 12px; padding: 3px 10px; border-radius: var(--zp-radius-pill); background: var(--q-soft); color: var(--q); font-weight: 800; font-size: 11.5px; line-height: 1.4; }
+
 /* ---------- the self-rating under each answer ---------- */
 .zp-qa-rate {
   display: flex;

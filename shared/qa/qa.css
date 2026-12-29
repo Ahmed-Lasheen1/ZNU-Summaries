@@ -566,3 +566,12 @@ html.zp-print-view .zp-qa-q::before,
 html.zp-print-view .zp-qa-q::after { display: none !important; }
 html.zp-print-view .zp-qa-body > * { animation: none !important; }
 html.zp-print-view .zp-qa-body > .zp-figure img { max-height: 380px; }
+
+/* ---------- tables in one answer line up: same column, same place (LM above EM) ----------
+   The first column has a set width and the others share the rest equally. Phones show cards instead. */
+@media screen and (min-width: 601px), print {
+  .zp-qa-body table.zp-table { table-layout: fixed; }
+  .zp-qa-body table.zp-table thead th:first-child { width: 20%; }
+  .zp-qa-body table.zp-table th,
+  .zp-qa-body table.zp-table td { white-space: normal; overflow-wrap: break-word; }
+}
